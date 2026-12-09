@@ -506,7 +506,12 @@
         <span>The browser's storage is full or blocked. Export a backup now so nothing is lost.</span></div>
         <button class="btn small" data-action="export">Export backup</button></div>`;
     }
-    const last = state.settings.lastBackupAt ? Date.parse(state.settings.lastBackupAt) : 0;
+    const sync = Sync ? Sync.status() : {};
+    if (sync.provider && sync.needsAction && state.settings.syncNudge !== todayKey()) {
+      out += `<div class="notice"><div><b>Automatic backup is paused</b><span>${esc(sync.error || 'Tap to carry on backing up.')}</span></div>
+        <div class="line"><button class="btn small primary" data-action="sync-now">Back up now</button><button class="btn small" data-action="sync-later">Later</button></div></div>`;
+    }
+    const last = Math.max(state.settings.lastBackupAt ? Date.parse(state.settings.lastBackupAt) : 0, sync.lastSyncAt ? Date.parse(sync.lastSyncAt) : 0);
     const days = last ? Math.floor((Date.now() - last) / 864e5) : null;
     if (all.length >= 5 && (days === null || days >= 30) && state.settings.backupNudge !== todayKey()) {
       out += `<div class="notice"><div><b>${days === null ? 'You have never backed up your shifts' : `Last backup was ${days} days ago`}</b>
@@ -1110,6 +1115,8 @@
         <p class="muted small-text" style="margin:0">Importing lets you choose to add the backup to what is here or replace it. A restore point is saved first either way.</p>
       </div></div>
 
+      <div class="col-12"><div class="card stack" id="sync-card">${syncCardHTML()}</div></div>
+
       <div class="col-12"><div class="card stack">
         <h2>Restore points</h2>
         <p class="muted small-text" style="margin:0">Copies of your data saved automatically on this device once a day and before anything that removes or replaces a lot at once (deleting a job, importing, deleting everything).</p>
@@ -1130,23 +1137,92 @@
           <button class="btn small danger" data-action="clear-all" id="clear-all">Delete all data</button>
         </div>
       </div>
-      <p class="muted small-text app-version">ShiftNote · works offline · your data never leaves this device unless you export it</p>`;
+      <p class="muted small-text app-version">ShiftNote · works offline · ${Sync && Sync.status().provider ? 'a copy of your data is backed up to ' + esc(Sync.status().label) : 'your data never leaves this device unless you export it or turn on automatic backup'}</p>`;
+    if (Sync) Sync.prepare();
+  }
+
+  /* ---------- Automatic backup (sync.js) ---------- */
+
+  const Sync = window.ShiftNoteSync || null;
+  const SYNC_KINDS = [
+    ['dropbox', 'Dropbox', 'Backs up after every change, on any device. Stays connected.'],
+    ['gdrive', 'Google Drive', 'Backs up after every change. Google asks you to tap once more after about an hour.'],
+    ['folder', 'A folder on this computer', 'Pick a folder that Google Drive, OneDrive, iCloud or Dropbox keeps in sync.']
+  ];
+
+  function syncCardHTML() {
+    if (!Sync) return '';
+    const s = Sync.status();
+    const head = '<h2>Automatic backup</h2>';
+    if (s.pastePending) {
+      return head + `<p class="small-text" style="margin:0">Dropbox opened in a new window. Allow access there, then copy the code it shows and paste it here.</p>
+        <form id="sync-paste-form" class="line wrap">
+          <input type="text" id="sync-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the code from Dropbox" style="flex:1 1 220px">
+          <button class="btn small primary" type="submit">Connect</button>
+          <button class="btn small" type="button" data-action="sync-paste-cancel">Cancel</button>
+        </form>`;
+    }
+    if (!s.provider) {
+      const kinds = SYNC_KINDS.filter(([k]) => s.available[k]);
+      if (!kinds.length) {
+        return head + `<p class="muted small-text" style="margin:0">Keeps a copy of your backup file in your own Dropbox or Google Drive and updates it after every change. It isn't switched on in this copy of the app yet (see "Automatic backup" in the README). Until then, use Export backup.</p>`;
+      }
+      return head + `<p class="muted small-text" style="margin:0">Keep a copy of your backup file in your own storage, updated after every change. If this phone is lost or reset, install the app again, connect the same storage and your shifts come back.</p>
+        <div class="sync-options">${kinds.map(([k, name, note]) => `<button class="sync-option" data-action="sync-connect" data-kind="${k}"><b>${esc(name)}</b><small>${esc(note)}</small></button>`).join('')}</div>
+        <p class="muted small-text" style="margin:0">Only ShiftNote's own backup file is read or written. Nothing else in your storage is touched.</p>`;
+    }
+    let line;
+    if (s.hold) line = `<div class="notice"><div><b>A backup is already in ${esc(s.label)}</b><span>Choose whether to bring it into this device or replace it. Backing up waits until you choose.</span></div><button class="btn small primary" data-action="sync-choose">Choose</button></div>`;
+    else if (s.busy) line = '<p class="small-text" style="margin:0">Backing up…</p>';
+    else if (s.error) line = `<div class="notice${s.needsAction ? '' : ' quiet'}"><div><b>${s.needsAction ? 'Backup is paused' : 'The last backup did not go through'}</b><span>${esc(s.error)}</span></div><button class="btn small primary" data-action="sync-now">Back up now</button></div>`;
+    else line = `<p class="small-text" style="margin:0"><b>Last backed up:</b> ${s.lastSyncAt ? esc(fmtWhen(s.lastSyncAt)) : 'not yet'}${s.pending ? ' · changes waiting' : ''}</p>`;
+    return head + `<p class="small-text" style="margin:0">Backing up to <b>${esc(s.label)}</b> after every change, as <code>shiftnote-backup.json</code>, plus one copy per day.</p>
+      ${line}
+      <div class="line wrap">
+        ${s.hold ? '' : '<button class="btn small primary" data-action="sync-now">Back up now</button>'}
+        <button class="btn small" data-action="sync-restore">Restore from backup</button>
+        <button class="btn small danger" data-action="sync-disconnect">Disconnect</button>
+      </div>`;
+  }
+
+  // Keep the card (and the Home notice) up to date as backups happen.
+  let syncNeeded = false;
+  if (Sync) Sync.onChange(s => {
+    const card = $('#sync-card');
+    if (card && state.tab === 'settings' && !(document.activeElement && document.activeElement.id === 'sync-code')) card.innerHTML = syncCardHTML();
+    if (s.needsAction !== syncNeeded) { syncNeeded = s.needsAction; if (state.tab === 'home' && !form && !jobSheet && !paySheet) render(); }
+  });
+
+  // What to do after a connect: a backup already there gets the import sheet.
+  function afterSyncConnect(r) {
+    if (!r) return;
+    const card = $('#sync-card'); if (card && card.scrollIntoView) card.scrollIntoView({ block: 'center' });
+    if (r.error) { toast(r.error); return; }
+    if (r.paste || r.redirect) { render(); return; }
+    if (r.existing) { let info; try { info = Store.inspect(r.existing); } catch (e) { toast(e.message); return; } openImportSheet(r.existing, info, { fromSync: true }); return; }
+    const s = Sync.status();
+    render();
+    const c2 = $('#sync-card'); if (c2 && c2.scrollIntoView) c2.scrollIntoView({ block: 'center' });
+    toast(s.error ? s.error : `Connected. Your data is backed up to ${s.label}.`);
   }
 
   /* Import a backup: say what is in it, then add it or replace. */
   let pendingImport = null;
 
-  function openImportSheet(data, info) {
+  function openImportSheet(data, info, opts = {}) {
     pendingImport = data;
+    const where = opts.fromSync && Sync ? Sync.status().label : '';
+    const hasLocal = state.jobs.length || state.profiles.length;
     form = null; jobSheet = null;
     $('#sheet-body').innerHTML = `
       <div class="grabber"></div>
       <div class="sheet-head">
         <button type="button" class="text-btn" data-action="close-sheet">Cancel</button>
-        <span id="sheet-title">Import backup</span><span></span>
+        <span id="sheet-title">${where ? 'Backup found' : 'Import backup'}</span><span></span>
       </div>
       <div class="stack">
-        <div class="day-jobs"><span class="eyebrow">In this file</span>
+        ${where ? `<p class="small-text" style="margin:0">There is already a ShiftNote backup in ${esc(where)}. Automatic backup starts once you choose what to do with it.</p>` : ''}
+        <div class="day-jobs"><span class="eyebrow">${where ? 'In the backup' : 'In this file'}</span>
           <div><span>Shifts</span><span>${info.shifts}</span></div>
           <div><span>Jobs</span><span>${info.jobs}</span></div>
           <div><span>Your own holidays</span><span>${info.holidays}</span></div>
@@ -1156,6 +1232,8 @@
         <p class="muted small-text" style="margin:-4px 0 0">Keeps everything already here and adds the shifts, jobs and holidays from the file that are not here yet. Best for moving data between devices.</p>
         <button type="button" class="btn block danger" data-action="import-replace">Replace my data with this file</button>
         <p class="muted small-text" style="margin:-4px 0 0">Everything here now (${state.jobs.length} shift${state.jobs.length === 1 ? '' : 's'}) is replaced. A restore point is saved first.</p>
+        ${where && hasLocal ? `<button type="button" class="btn block" data-action="import-keep">Keep only this device's data</button>
+        <p class="muted small-text" style="margin:-4px 0 0">The backup in ${esc(where)} is replaced with what is on this device. Earlier daily copies stay there.</p>` : ''}
       </div>`;
     $('#sheet').hidden = false;
   }
@@ -2057,6 +2135,37 @@
         await reload(); render(); toast('Sample data removed'); break;
       }
       case 'export': await exportBackup(); break;
+      case 'import-keep': {
+        closeForm();
+        if (Sync) { const s = await Sync.release(); toast(s && s.error ? s.error : `Backed up this device's data to ${Sync.status().label}`); }
+        render(); break;
+      }
+      case 'sync-connect': {
+        try { afterSyncConnect(await Sync.connect(el.dataset.kind)); }
+        catch (err) { if (err && err.name !== 'AbortError') toast(err.message || 'Could not connect.'); }
+        break;
+      }
+      case 'sync-paste-cancel': Sync.cancelPaste(); render(); break;
+      case 'sync-now': {
+        el.disabled = true;
+        const s = await Sync.now();
+        toast(s.error ? s.error : `Backed up to ${s.label}`);
+        render(); break;
+      }
+      case 'sync-later': state.settings.syncNudge = todayKey(); await Store.saveSettings(state.settings); render(); break;
+      case 'sync-choose': case 'sync-restore': {
+        try {
+          const data = await Sync.download(true);
+          if (!data) { toast(`There is no backup in ${Sync.status().label} yet.`); break; }
+          openImportSheet(data, Store.inspect(data), { fromSync: a === 'sync-choose' });
+        } catch (err) { toast(err.message || 'Could not read the backup.'); }
+        break;
+      }
+      case 'sync-disconnect': {
+        if (!confirmTap(el, 'Tap again to disconnect')) break;
+        await Sync.disconnect(); render();
+        toast('Automatic backup is off. Backups already saved stay in your storage.'); break;
+      }
       case 'import-merge': case 'import-replace': {
         if (!pendingImport) break;
         if (a === 'import-replace' && !confirmTap(el, 'Tap again to replace everything')) break;
@@ -2067,6 +2176,7 @@
           // The file just imported is a backup the user has, so don't nag them to make one.
           if (!state.settings.lastBackupAt && exportedAt) { state.settings.lastBackupAt = exportedAt; await Store.saveSettings(state.settings); }
           closeForm(); render();
+          if (Sync && Sync.status().hold) Sync.release();
           toast(a === 'import-merge' ? `Backup added: ${res.added} new shift${res.added === 1 ? '' : 's'}` : 'Backup imported. Your previous data is saved as a restore point.');
         } catch (err) { toast(err.message || 'That backup could not be imported.'); }
         break;
@@ -2152,6 +2262,12 @@
 
   document.addEventListener('submit', async e => {
     e.preventDefault();
+    if (e.target.id === 'sync-paste-form') {
+      const code = $('#sync-code').value.trim();
+      if (!code) return;
+      try { afterSyncConnect(await Sync.finishPaste(code)); } catch (err) { toast(err.message || 'Could not connect Dropbox.'); }
+      return;
+    }
     if (e.target.id === 'job-form') {
       if (document.activeElement && document.activeElement.id === 'f-newjob') return createJobInline();
       return saveForm();
@@ -2256,6 +2372,10 @@
     // (Only once there is something to keep: some browsers ask the user first.)
     state.persisted = state.jobs.length ? await Store.persist() : await Store.persisted();
     if (state.tab === 'settings') render();
+    if (Sync) {
+      const r = await Sync.handleRedirect();
+      if (r) { state.tab = 'settings'; render(); afterSyncConnect(r); }
+    }
   })();
 
   // Exposed for tests in the browser console.
