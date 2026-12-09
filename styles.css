@@ -849,3 +849,132 @@ main > .view { max-width: 720px; }
   .sheet { max-height: 92vh; border-radius: 14px; }
 }
 .install-have { align-self: center; color: var(--muted); font-size: .875rem; padding: 6px 8px; background: transparent; border: 0; }
+
+/* ---------- ShiftNote: shift log features ---------- */
+.small-text { font-size: .8125rem; }
+.section-title { font-size: 1.25rem; color: var(--ink); margin-top: 8px; }
+.app-version { text-align: center; margin: 4px 0 0; }
+
+/* Clock in / out */
+.clock-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px dashed var(--line);
+  background: transparent; border-radius: 10px; padding: 10px 12px; color: var(--ink);
+}
+.clock-row:hover { background: var(--hover); }
+.clock-row > svg { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ck-ico { width: 34px; height: 34px; border-radius: 8px; background: var(--accent-soft); display: grid; place-items: center; flex: none; }
+.ck-ico svg { width: 19px; height: 19px; fill: none; stroke: var(--accent-text); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.ck-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.ck-main b { font-weight: 600; }
+.ck-main small { color: var(--muted); font-size: .8125rem; }
+.clock-card {
+  background: var(--accent-soft); color: var(--ink); border-radius: 10px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.clock-card.on-break { background: var(--holiday-soft); }
+.ck-head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: .875rem; color: var(--accent-text); }
+.clock-card.on-break .ck-head { color: var(--holiday-text); }
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; animation: pulse 1.6s ease-in-out infinite; flex: none; }
+@keyframes pulse { 50% { opacity: .3; } }
+.ck-time { font-family: var(--font-display); font-size: 2.25rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ck-meta { color: var(--muted); font-size: .8125rem; }
+.ck-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.ck-actions .btn.small { padding: 6px 14px; background: var(--bg); }
+.ck-actions .btn.small.primary { background: var(--accent); }
+.ck-actions .btn.danger { margin-left: auto; background: transparent; }
+
+/* Notices that protect data */
+.notice {
+  display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  background: var(--accent-soft); border-radius: 10px; padding: 12px 14px; font-size: .875rem;
+}
+.notice > div:first-child { display: flex; flex-direction: column; gap: 2px; flex: 1 1 240px; min-width: 0; }
+.notice span { color: var(--muted); }
+.notice.danger-notice { background: var(--danger-soft); }
+.notice.danger-notice b { color: var(--danger); }
+
+/* Payout extras */
+.unpaid-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  border-top: 1px solid var(--line); padding-top: 10px; font-size: .875rem;
+}
+.unpaid-row .btn.small { background: var(--bg); }
+.holiday-note.tips-note { background: var(--green-soft); }
+.holiday-note.tips-note::before { background: var(--green-text); }
+.chart .bar-tips { fill: var(--green-text); }
+.cal-day.planned { background: var(--accent-soft); }
+.cal-day.planned .amt { color: var(--accent-text); }
+@media (hover: none) { .cal-day.planned:hover { background: var(--accent-soft); } }
+
+/* Shift cards */
+.job .t .badge { margin-left: 6px; }
+.badge.paid { background: var(--green-soft); color: var(--green-text); }
+.job .jd { color: var(--muted); font-weight: 500; }
+.job .n {
+  grid-column: 2 / -1; font-size: var(--step--1); color: var(--ink); opacity: .85; white-space: pre-line;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 2px;
+}
+
+/* Shift form */
+.notes-wrap { display: flex; flex-direction: column; gap: 6px; padding: 4px; }
+.notes-wrap textarea {
+  width: 100%; min-height: 72px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2);
+  padding: 8px 10px; font: inherit; font-size: 1rem; color: var(--ink); line-height: 1.45;
+}
+.notes-wrap textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.notes-wrap textarea::placeholder { color: var(--faint); }
+.prop-v.money input#f-break { width: 6ch; }
+.pen-box { border-radius: 8px; margin: 2px 0; }
+.pen-box summary {
+  list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; padding: 10px 4px; border-radius: 6px;
+  color: var(--muted); font-size: .875rem; font-weight: 500;
+}
+.pen-box summary::-webkit-details-marker { display: none; }
+.pen-box summary::before { content: "›"; display: inline-block; width: 17px; text-align: center; transition: transform .15s; }
+.pen-box[open] summary::before { transform: rotate(90deg); }
+.pen-box summary small { color: var(--faint); font-weight: 400; }
+.pen-box summary:hover { background: var(--hover); }
+
+/* Restore points */
+.snap-list { display: flex; flex-direction: column; }
+.snap-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.snap-row:first-child { border-top: 0; }
+.snap-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.snap-main b { font-weight: 500; font-size: .9375rem; }
+.snap-main small { color: var(--muted); font-size: .8125rem; }
+
+/* Toast with an action (Undo) */
+.app-toast { display: flex; align-items: center; gap: 14px; }
+.toast-btn { border: 0; background: transparent; color: #5AA9F0; font-weight: 700; padding: 2px 4px; font-size: inherit; flex: none; }
+@media (prefers-color-scheme: dark) { .toast-btn { color: #1F6FB8; } }
+
+/* Five period buttons fit on small phones */
+@media (max-width: 400px) { .seg button { padding: 4px 8px; font-size: .8125rem; } }
+
+/* ---------- Pay types, attendance, payments ---------- */
+.pay-types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pay-types .chip { padding: 8px 4px; color: var(--ink); }
+@media (max-width: 380px) { .pay-types { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.inline-select {
+  border: 0; background: var(--tag-gray); border-radius: 4px; padding: 3px 6px; font-size: .875rem; color: var(--ink); max-width: 100%;
+}
+.day-chips.inline { padding: 0; gap: 3px; width: 100%; }
+.day-chips.inline .chip { padding: 5px 0; font-size: .75rem; }
+.badge.leave { background: var(--accent-soft); color: var(--accent-text); }
+.badge.unpaid { background: var(--danger-soft); color: var(--danger); }
+.payout-extra { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); padding-top: 10px; font-size: .875rem; }
+.payout-extra div { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
+.payout-extra b { color: var(--ink); }
+.attend-card { gap: 10px; }
+.attend-bar { height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; }
+.attend-bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .2s; }
+.pay-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 12px; border-radius: 10px; background: var(--surface-2); height: 100%; }
+.pay-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pay-main b { font-size: 1.125rem; }
+.pay-main small { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+.pay-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+.pay-side small { font-size: .75rem; }
+b.neg, .neg { color: var(--danger); }
+b.pos, .pos { color: var(--green-text); }
+.history-seg-wrap { overflow-x: auto; }
+.summary-row .stat b { white-space: nowrap; overflow-wrap: normal; font-size: clamp(.875rem, 4.1vw, 1.125rem); }

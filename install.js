@@ -1,7 +1,7 @@
 /*
  * Install prompt. Every time the site is opened in a normal browser tab
  * (not as the installed app), a popup asks the person to install it,
- * unless Payrate is already installed on this device.
+ * unless ShiftNote is already installed on this device.
  * "Not now" only hides it for this visit.
  *
  * How "already installed" is known:
@@ -51,7 +51,7 @@
     if (isIOS) {
       return `<p class="install-note">Open this page in <b>Safari</b>, tap <b>Share</b>, then <b>Add to Home Screen</b>.</p>`;
     }
-    return `<p class="install-note">Open your browser menu (<b>⋮</b>) and choose <b>Install app</b> or <b>Add to Home screen</b>. If Payrate is already installed, open it from your home screen instead.</p>`;
+    return `<p class="install-note">Open your browser menu (<b>⋮</b>) and choose <b>Install app</b> or <b>Add to Home screen</b>. If ShiftNote is already installed, open it from your home screen instead.</p>`;
   }
 
   function render() {
@@ -61,7 +61,7 @@
         <div class="install-head">
           <img src="icons/icon-192.png" alt="" width="56" height="56" onerror="this.style.display='none'">
           <div>
-            <h2 id="install-title">Install Payrate</h2>
+            <h2 id="install-title">Install ShiftNote</h2>
             <p>Add it to your home screen. It opens like an app and works with no internet.</p>
           </div>
         </div>

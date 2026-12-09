@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Payrate">
-<title>Payrate Calculator</title>
-<meta name="description" content="Log your jobs, hours and pay rate. Works fully offline.">
+<meta name="apple-mobile-web-app-title" content="ShiftNote">
+<title>ShiftNote · Shift log and pay tracker</title>
+<meta name="description" content="Log your shifts, breaks, notes and pay. Clock in and out, track penalty rates and pay periods. Works fully offline.">
 <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -25,17 +25,19 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">Payrate</span>
+      <span class="brand-name">ShiftNote</span>
     </div>
     <span class="top-title" id="top-title" aria-hidden="true"></span>
     <div class="top-actions">
       <span class="offline-chip" title="All data stays on this device">Offline</span>
-      <button class="nav-icon" data-action="compose" id="new-job" aria-label="Add a shift or a job" title="Add">
+      <button class="nav-icon" data-action="compose" id="new-job" aria-label="Add a shift, clock in, or add a job" title="Add">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M17.6 3.6a2 2 0 0 1 2.8 2.8L12 14.8l-3.6.8.8-3.6z"/></svg>
       </button>
       <div class="menu pop" id="compose-menu" role="menu" hidden>
         <button class="menu-row" role="menuitem" data-action="add-shift" id="m-add-shift">
           <span class="mr-main"><span>Add shift</span><small>Log hours worked at one of your jobs</small></span></button>
+        <button class="menu-row" role="menuitem" data-action="clock-in" id="m-clock-in">
+          <span class="mr-main"><span>Clock in now</span><small>Time a shift as you work it</small></span></button>
         <button class="menu-row" role="menuitem" data-action="new-profile" id="m-add-job">
           <span class="mr-main"><span>Add job</span><small>A new place or role you work</small></span></button>
       </div>
@@ -50,7 +52,7 @@
   </main>
 
   <nav class="tabbar" aria-label="Main">
-    <div class="side-brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Payrate</span></div>
+    <div class="side-brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">ShiftNote</span></div>
     <button class="tab" data-action="tab" data-tab="home" id="tab-home">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V10M10 19V5M16 19v-7M22 19H2"/></svg>
       <span>Home</span>
@@ -64,8 +66,8 @@
       <span>Jobs</span>
     </button>
     <button class="tab" data-action="tab" data-tab="settings" id="tab-settings">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v17l-7-4-7 4z"/></svg>
-      <span>Holidays</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      <span>Settings</span>
     </button>
   </nav>
 

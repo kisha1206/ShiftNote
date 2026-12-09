@@ -1,5 +1,5 @@
-// Offline cache for Payrate. Bump VERSION whenever app files change.
-const VERSION = 'payrate-v13';
+// Offline cache for ShiftNote (formerly Payrate). Bump VERSION whenever app files change.
+const VERSION = 'shiftnote-v15';
 const SHELL = [
   './', './index.html', './vendor/bootstrap.min.css',
   './styles.css', './storage.js', './holidays-au.js', './app.js', './install.js', './manifest.webmanifest',
