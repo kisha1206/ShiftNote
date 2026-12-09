@@ -69,7 +69,9 @@
     }
 
     // Returns true when the value reached localStorage.
+    let onChange = null;
     function write(key, value) {
+      if (onChange && key !== KEYS.snapshots) { try { onChange(key); } catch (e) { /* ignore */ } }
       const text = JSON.stringify(value);
       let ok = tryWrite(key, text);
       // Full? Restore points are the only thing we may give up, oldest first.
@@ -119,6 +121,10 @@
       kind: 'local',
 
       onWriteError(fn) { onError = fn; },
+      // Called after any saved data changes (used to keep the cloud backup up to date).
+      onChange(fn) { onChange = fn; },
+      // True when there is nothing worth backing up (so an empty device never overwrites a backup).
+      async isEmpty() { return isEmpty(currentData()); },
       // True when every save so far reached the device's storage.
       healthy() { return !DATA_KEYS.some(k => failed.has(KEYS[k])); },
 
