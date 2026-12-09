@@ -11,6 +11,14 @@ Open http://localhost:8080 on your phone or computer and use "Install app" / "Ad
 After the first load it works with no connection. Any static host (GitHub Pages, Netlify) also works.
 
 ## What it does
+- **Four ways to be paid**, set on each job:
+  - **Hourly**: rate per hour, weekend and public holiday penalty rates, and optional daily overtime (e.g. after 8 hours at ×1.5).
+  - **Per shift**: a flat amount per shift or day, whatever its length, with penalty rates.
+  - **Per unit**: piece rates such as per delivery, per bin or per item. Each shift asks how many.
+  - **Fixed income**: a set amount per week, fortnight, month or year (e.g. $500 a week) with chosen working days. Log attendance each day: Worked, Paid leave, Sick leave or Unpaid leave.
+- **Attendance**: a card on Home shows the days logged this period and what they have earned, with a one-tap "Worked today".
+- **Payments**: when pay arrives, record the amount received against what was expected. Under- and overpayments are flagged in History → Payments.
+- **Tax and super estimates**: set your usual tax rate to see an estimated take-home amount, and the super rate to see employer super.
 - **Log shifts**: job, date, start and end (overnight shifts are fine), unpaid break, tips and allowances, notes, holiday switch, and optionally whether it has been paid. Shifts can repeat daily, weekly, every 2 weeks or on chosen weekdays.
 - **Clock in and out**: start timing a shift from Home (or the Clock in shortcut), take breaks, then clock out. The shift opens pre-filled to check and save. A running clock survives closing the app.
 - **Jobs**: each job has a pay rate and penalty rates (Saturday, Sunday and public holiday multipliers).
@@ -21,7 +29,10 @@ After the first load it works with no connection. Any static host (GitHub Pages,
 
 ## Pay rules
 - Paid hours = (end − start) − unpaid break.
-- Pay = paid hours × rate × multiplier + tips and allowances.
+- Hourly pay = paid hours × rate × multiplier + tips and allowances. With overtime, hours past the limit in one shift are paid at the overtime rate, or at the penalty rate if that is higher.
+- Per shift = amount × multiplier + tips. Per unit = units × amount + tips.
+- Fixed income: the amount for a period is shared by the days logged in it. Each day earns amount ÷ max(the job's working days in that period, days logged). A full period earns exactly the amount; fewer days earn their share; extra days never earn more than the amount. Paid and sick leave count as days and unpaid leave doesn't. Weeks run Monday to Sunday; fortnights follow your pay cycle if it is fortnightly; months and years are calendar ones.
+- A shift saves its job's pay type and rate when logged, so changing a job later doesn't change past shifts unless you tick "Also use this pay for the shifts already logged".
 - Multiplier: the job's public holiday rate on a public holiday (default ×2), its Saturday rate on Saturdays and Sunday rate on Sundays (default ×1 each), otherwise ×1.
 - The defaults are exactly how the first version paid shifts, so existing totals do not change until you set penalty rates.
 - A shift keeps the rate its job had when it was saved. Changing a job's rate applies to new shifts; tick "Also use this rate for the shifts already logged" to update past ones. Penalty rates apply to all of a job's shifts.

@@ -37,7 +37,7 @@
     jobFilter: null,
     histMode: 'week', search: { mode: 'range', from: firstOfMonth(todayKey()), to: todayKey(), day: todayKey(), text: '', job: '' },
     holYear: new Date().getFullYear(),
-    snapshots: [], persisted: null, storageOk: true
+    payments: [], snapshots: [], persisted: null, storageOk: true
   };
 
   /* ---------- Pay rules ---------- */
@@ -73,7 +73,33 @@
     const p = ((profileOf(job) || {}).penalties) || {};
     return { sat: posNum(p.sat, DEFAULT_PEN.sat), sun: posNum(p.sun, DEFAULT_PEN.sun), hol: posNum(p.hol, DEFAULT_PEN.hol) };
   }
+  /* Pay types. A shift saves the pay type and rate its job had when it was logged, so changing a job
+     later doesn't change what past shifts paid. Shifts from before pay types existed are hourly.
+       hourly: rate per hour, with penalty rates and optional overtime
+       shift:  a flat amount per shift (or per day), with penalty rates
+       unit:   an amount per unit of work, e.g. per delivery or per bin
+       fixed:  a fixed amount per week, fortnight, month or year, earned by logging attendance */
+  const PAY_TYPES = { hourly: 'Hourly', shift: 'Per shift', unit: 'Per unit', fixed: 'Fixed income' };
+  const FIXED_PER = { week: 'week', fortnight: 'fortnight', month: 'month', year: 'year' };
+  const STATUSES = { worked: 'Worked', leave: 'Paid leave', sick: 'Sick leave', unpaid: 'Unpaid leave' };
+  const payTypeOf = j => PAY_TYPES[j.payType] ? j.payType : 'hourly';
+  const statusOf = j => STATUSES[j.status] ? j.status : 'worked';
+  const isAbsence = j => statusOf(j) !== 'worked';
+  const isPaidDay = j => statusOf(j) !== 'unpaid';
+  const workDaysOf = prof => prof && Array.isArray(prof.workDays) && prof.workDays.length ? prof.workDays : [1, 2, 3, 4, 5];
+  const unitNameOf = j => ((profileOf(j) || {}).unitName || '').trim() || 'unit';
+  // delivery -> deliveries, box -> boxes, bin -> bins
+  const plural = w => /[^aeiou]y$/i.test(w) ? w.slice(0, -1) + 'ies' : /(s|x|z|ch|sh)$/i.test(w) ? w + 'es' : w + 's';
+  const unitsText = j => { const n = unitsOf(j), w = unitNameOf(j); return `${n} ${n === 1 ? w : plural(w)}`; };
+  const perOf = j => FIXED_PER[j.per] ? j.per : (FIXED_PER[(profileOf(j) || {}).fixedPer] || 'week');
+  function rateUnit(j) {
+    const t = payTypeOf(j);
+    return t === 'hourly' ? '/h' : t === 'shift' ? '/shift' : t === 'unit' ? '/' + unitNameOf(j) : '/' + perOf(j);
+  }
+
   function multiplier(job) {
+    const t = payTypeOf(job);
+    if (t === 'unit' || t === 'fixed' || isAbsence(job)) return 1;
     const p = penaltiesOf(job);
     if (isHoliday(job)) return p.hol;
     const d = parseKey(job.date).getDay();
@@ -84,20 +110,85 @@
     const d = parseKey(job.date).getDay();
     return d === 6 ? 'Saturday' : d === 0 ? 'Sunday' : '';
   }
+  // Daily overtime for hourly jobs: hours past "after" in one shift are paid at "mult" (or the penalty rate if higher).
+  function overtimeOf(job) {
+    const o = (profileOf(job) || {}).overtime;
+    return o && o.after > 0 && o.mult > 1 ? o : null;
+  }
   const fmtMult = m => '×' + (Math.round(m * 100) / 100);
   const breakOf = j => Math.max(0, Math.round(+j.breakMins || 0));
   const extrasOf = j => Math.max(0, +j.extras || 0);
-  // Paid minutes: the time between start and end, less any unpaid break.
-  const workedMins = j => Math.max(0, span(j).mins - breakOf(j));
-  const basePay = job => workedMins(job) / 60 * rateOf(job);
-  const wage = job => basePay(job) * multiplier(job);
-  const pay = job => wage(job) + extrasOf(job);
+  const unitsOf = j => Math.max(0, +j.units || 0);
+  // Worked minutes: the time between start and end, less any unpaid break. Leave days are not worked time.
+  const workedMins = j => isAbsence(j) ? 0 : Math.max(0, span(j).mins - breakOf(j));
+
+  /* Fixed income: the amount for a period is shared by the days logged in it.
+     A full period of attendance earns exactly the amount; fewer days earn their share
+     (amount ÷ the job's working days in that period); extra days never earn more than the amount.
+     Paid and sick leave count as days; unpaid leave doesn't. */
+  function fixedPeriod(j) {
+    const per = perOf(j), k = j.date;
+    if (per === 'week') { const s = mondayOf(k); return { per, start: s, end: addDays(s, 6) }; }
+    if (per === 'fortnight') {
+      const pc = state.settings.payCycle || {};
+      const anchor = pc.type === 'fortnightly' && /^\d{4}-\d{2}-\d{2}$/.test(pc.anchor || '') ? pc.anchor : '2024-01-01';
+      const start = addDays(anchor, Math.floor((dayNum(k) - dayNum(anchor)) / 14) * 14);
+      return { per, start, end: addDays(start, 13) };
+    }
+    if (per === 'month') { const d = parseKey(k); return { per, start: firstOfMonth(k), end: keyOf(new Date(d.getFullYear(), d.getMonth() + 1, 0)) }; }
+    return { per, start: k.slice(0, 4) + '-01-01', end: k.slice(0, 4) + '-12-31' };
+  }
+  function workDaysBetween(prof, a, b) {
+    const days = workDaysOf(prof);
+    let n = 0;
+    for (let k = a; k <= b; k = addDays(k, 1)) if (days.includes(parseKey(k).getDay())) n++;
+    return n;
+  }
+  let allShifts = [];               // every shift, even while Home is narrowed to one job
+  const fixedCache = new Map();     // job + period -> { expected, dates }, cleared on reload
+  // list: work out the share against this list instead (used to preview unsaved changes).
+  function fixedShare(j, list) {
+    const per = fixedPeriod(j), key = `${j.jobId}|${per.per}|${per.start}`;
+    let info = list ? null : fixedCache.get(key);
+    if (!info) {
+      const dates = new Map();
+      for (const s of (list || allShifts)) {
+        if (s.jobId === j.jobId && payTypeOf(s) === 'fixed' && perOf(s) === per.per && isPaidDay(s) && s.date >= per.start && s.date <= per.end) dates.set(s.date, (dates.get(s.date) || 0) + 1);
+      }
+      info = { expected: workDaysBetween(profileOf(j), per.start, per.end), dates };
+      if (!list) fixedCache.set(key, info);
+    }
+    const days = Math.max(info.expected, info.dates.size, 1);
+    const amount = isPaidDay(j) ? rateOf(j) / days / (info.dates.get(j.date) || 1) : 0;
+    return { amount, days, logged: info.dates.size, expected: info.expected, period: per };
+  }
+
+  // What one shift pays: base pay, the extra from penalty rates and overtime, and tips/allowances.
+  function parts(j, list) {
+    const t = payTypeOf(j), rate = rateOf(j), tips = extrasOf(j);
+    let base = 0, extra = 0;
+    if (t === 'fixed') base = fixedShare(j, list).amount;
+    else if (t === 'unit') base = unitsOf(j) * rate;
+    else if (!isAbsence(j)) {
+      const m = multiplier(j);
+      if (t === 'shift') { base = rate; extra = rate * (m - 1); }
+      else {
+        const hrs = workedMins(j) / 60, ot = overtimeOf(j);
+        base = hrs * rate; extra = base * (m - 1);
+        if (ot && hrs > ot.after) extra += (hrs - ot.after) * rate * (Math.max(m, ot.mult) - m);
+      }
+    }
+    return { base, extra, tips, total: base + extra + tips };
+  }
+  const pay = job => parts(job).total;
   const isPast = j => j.date < todayKey() || (j.date === todayKey() && j.start <= nowHM());
 
+  // Leave days have no working hours, so they never clash.
   function findOverlap(candidate, ignoreId) {
+    if (isAbsence(candidate)) return null;
     const c = span(candidate);
-    return state.jobs.find(j => {
-      if (j.id === ignoreId) return false;
+    return allShifts.find(j => {
+      if (j.id === ignoreId || isAbsence(j)) return false;
       if (Math.abs(dayNum(j.date) - dayNum(candidate.date)) > 1) return false;
       const o = span(j);
       return c.s < o.e && o.s < c.e;
@@ -107,10 +198,10 @@
   function totals(jobs) {
     let mins = 0, total = 0, extra = 0, tips = 0, unpaid = 0, unpaidCount = 0;
     for (const j of jobs) {
-      const b = basePay(j), p = pay(j);
+      const pt = parts(j), p = pt.total;
       mins += workedMins(j); total += p;
-      extra += b * (multiplier(j) - 1);
-      tips += extrasOf(j);
+      extra += pt.extra;
+      tips += pt.tips;
       if (!j.paid && isPast(j)) { unpaid += p; unpaidCount++; }
     }
     return { mins, total, extra, tips, unpaid, unpaidCount, count: jobs.length };
@@ -167,7 +258,7 @@
     const buckets = [];
     const add = (label, jobs, full) => {
       let base = 0, extra = 0, tips = 0;
-      for (const j of jobs) { const b = basePay(j); base += b; extra += b * (multiplier(j) - 1); tips += extrasOf(j); }
+      for (const j of jobs) { const pt = parts(j); base += pt.base; extra += pt.extra; tips += pt.tips; }
       buckets.push({ label, full, base, extra, tips });
     };
     const byMonth = months => {
@@ -341,7 +432,7 @@
       </div>
       <div class="menu-label">Which job are you starting?</div>
       <div class="props">${list.map(p => `<button type="button" class="menu-row" data-action="clock-start" data-id="${esc(p.id)}">
-        <span class="mr-main"><span>${esc(p.name)}</span>${p.rate ? `<small>${esc(money(p.rate))}/h</small>` : ''}</span>${ICON.right}</button>`).join('')}
+        <span class="mr-main"><span>${esc(p.name)}</span>${p.rate ? `<small>${esc(jobRateText(p))}</small>` : ''}</span>${ICON.right}</button>`).join('')}
         ${list.length ? '' : `<button type="button" class="menu-row" data-action="clock-start" data-id=""><span class="mr-main"><span>${UNTITLED}</span><small>No job, sort it out later</small></span></button>`}
       </div>`;
     $('#sheet').hidden = false;
@@ -425,6 +516,51 @@
     return out;
   }
 
+  // Estimated tax, take-home and employer super for a period's pay.
+  function deductionsHTML(t) {
+    const tax = +state.settings.taxRate || 0, sup = +state.settings.superRate || 0;
+    if (!(tax > 0) && !(sup > 0) || !t.total) return '';
+    const taxAmt = t.total * tax / 100, superAmt = (t.total - t.tips) * sup / 100;
+    return `<div class="payout-extra">
+      ${tax > 0 ? `<div><span>Take-home (est.)</span><b>${esc(money(t.total - taxAmt))}</b></div><div><span>Tax at ${tax}%</span><span>${esc(money(taxAmt))}</span></div>` : ''}
+      ${sup > 0 ? `<div><span>Employer super at ${sup}%</span><span>${esc(money(superAmt))}</span></div>` : ''}
+    </div>`;
+  }
+
+  // Fixed-income jobs: how much of this period's attendance is logged, and a one-tap "Worked today".
+  function attendanceHTML() {
+    const t = todayKey();
+    const jobs = state.profiles.filter(p => p.payType === 'fixed' && p.rate > 0 && (!state.jobFilter || p.name === state.jobFilter));
+    if (!jobs.length) return '';
+    return jobs.map(p => {
+      const probe = { jobId: p.id, date: t, payType: 'fixed', per: p.fixedPer, rate: p.rate };
+      const sh = fixedShare(probe), per = sh.period;
+      const inPeriod = allShifts.filter(j => j.jobId === p.id && payTypeOf(j) === 'fixed' && j.date >= per.start && j.date <= per.end);
+      const earned = inPeriod.reduce((a, j) => a + parts(j).base, 0);
+      const today = inPeriod.find(j => j.date === t);
+      const workday = workDaysOf(p).includes(parseKey(t).getDay());
+      const pct = Math.min(100, sh.expected ? sh.logged / sh.expected * 100 : 0);
+      return `<div class="card stack attend-card">
+        <div class="line between wrap"><h2>${esc(p.name)} · attendance this ${per.per}</h2><span class="muted small-text">${esc(fmtRange(per.start, per.end))}</span></div>
+        <div class="attend-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${sh.expected}" aria-valuenow="${sh.logged}"><i style="width:${pct}%"></i></div>
+        <div class="line between wrap small-text"><span><b>${sh.logged}</b> of ${sh.expected} working days · ${esc(money(earned))} of ${esc(money(p.rate))}</span>
+          ${today ? `<span class="badge ${statusOf(today) === 'unpaid' ? 'unpaid' : 'paid'}">Today: ${STATUSES[statusOf(today)]}</span>`
+            : `<span class="line">${workday ? `<button class="btn small primary" data-action="attend-today" data-id="${esc(p.id)}">Worked today</button>` : ''}
+               <button class="btn small" data-action="add-shift-for" data-id="${esc(p.id)}">Log a day</button></span>`}</div>
+      </div>`;
+    }).join('');
+  }
+
+  async function attendToday(id) {
+    const p = profileById(id), t = todayKey();
+    const entry = { jobId: p.id, title: p.name, rate: p.rate, payType: 'fixed', per: FIXED_PER[p.fixedPer] ? p.fixedPer : 'week',
+      status: 'worked', date: t, start: p.defaultStart || '09:00', end: p.defaultEnd || '17:00', holiday: null };
+    if (findOverlap(entry)) return openForm({ jobId: id, date: t });
+    const [saved] = await Store.putJobs([entry]);
+    await reload(); render();
+    toast(`Attendance logged for ${p.name} · ${money(pay(saved))}`, undoDelete([saved]));
+  }
+
   function upcomingHTML() {
     const t = todayKey(), now = nowHM();
     const list = state.jobs.filter(j => j.date > t || (j.date === t && j.start > now))
@@ -454,6 +590,7 @@
       ${chips}
       ${notices}
       ${clockHTML()}
+      ${attendanceHTML()}
       ${emptyHTML()}
       <div class="row g-3 home-grid">
       <div class="col-12 col-md-6 d-flex flex-column gap-3">
@@ -472,6 +609,7 @@
           <div><b>${t.count}</b><span>Shift${t.count === 1 ? '' : 's'}</span></div>
           <div><b>${esc(money(avg))}</b><span>Avg per hour</span></div>
         </div>
+        ${deductionsHTML(t)}
         ${state.settings.trackPaid && t.unpaidCount ? `<div class="unpaid-row">
           <span><b>${esc(money(t.unpaid))}</b> not paid yet · ${t.unpaidCount} shift${t.unpaidCount === 1 ? '' : 's'}</span>
           <button class="btn small" data-action="mark-paid" data-from="${range.start || ''}" data-to="${range.end || ''}">Mark as paid</button></div>` : ''}
@@ -509,7 +647,7 @@
     } else if (!state.jobs.length) {
       return `<div class="empty-state">
         <strong>No jobs yet</strong>
-        <span>Add the jobs you work, like a cafe or a delivery app, with their pay rate. Then log each shift with its date, hours, breaks and notes. Everything is saved on this device only.</span>
+        <span>Add the jobs you work, paid by the hour, per shift, per delivery or a fixed amount like $500 a week. Then log each shift or day of attendance. Everything is saved on this device only.</span>
         <div class="line wrap" style="justify-content:center">
           <button class="btn primary" data-action="new-profile">Add your first job</button>
           <button class="btn" data-action="load-sample">Try with sample data</button>
@@ -525,6 +663,7 @@
     return `<div class="seg" role="group" aria-label="History view">
       <button data-action="hist-mode" data-mode="week" aria-pressed="${state.histMode === 'week'}">7 days</button>
       <button data-action="hist-mode" data-mode="search" aria-pressed="${state.histMode === 'search'}">Search</button>
+      <button data-action="hist-mode" data-mode="payments" aria-pressed="${state.histMode === 'payments'}">Payments</button>
     </div>`;
   }
 
@@ -537,7 +676,8 @@
     const text = (q.text || '').trim().toLowerCase();
     const shifts = problem ? [] : jobsBetween(from, to)
       .filter(j => !q.job || jobName(j) === q.job)
-      .filter(j => !text || jobName(j).toLowerCase().includes(text) || (j.notes || '').toLowerCase().includes(text))
+      .filter(j => !text || jobName(j).toLowerCase().includes(text) || (j.notes || '').toLowerCase().includes(text) ||
+        (payTypeOf(j) === 'fixed' && STATUSES[statusOf(j)].toLowerCase().includes(text)))
       .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
     return { from, to, problem, shifts };
   }
@@ -591,7 +731,7 @@
               <button class="btn small" data-action="search-preset" data-preset="year">This year</button>
             </div>`}
         <div class="row g-2">
-          <div class="field col-12 col-sm-7 col-md-5"><label for="s-text">Search notes and jobs</label>
+          <div class="field col-12 col-sm-7 col-md-5"><label for="s-text">Search notes, jobs and leave</label>
             <input type="text" id="s-text" value="${esc(q.text || '')}" placeholder="e.g. training, closing, Cafe" autocomplete="off"></div>
           ${names.length > 1 ? `<div class="field col-12 col-sm-5 col-md-4"><label for="s-job">Job</label>
             <select id="s-job"><option value="">All jobs</option>${names.map(n => `<option value="${esc(n)}"${q.job === n ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>` : ''}
@@ -613,6 +753,7 @@
 
   function renderHistory(dir) {
     if (state.histMode === 'search') return renderSearch();
+    if (state.histMode === 'payments') return renderPayments();
     const end = state.histEnd, start = addDays(end, -6), t = todayKey();
     if (state.histSel < start || state.histSel > end) state.histSel = end;
     let strip = '';
@@ -666,19 +807,135 @@
   }
 
   function jobCard(j, opts = {}) {
-    const hol = isHoliday(j), m = multiplier(j), brk = breakOf(j), ex = extrasOf(j);
+    const type = payTypeOf(j), m = multiplier(j), brk = breakOf(j), ex = extrasOf(j), st = statusOf(j);
     const tags = [];
-    if (hol) tags.push(`<span class="badge">Holiday ${fmtMult(m)}</span>`);
-    else if (m !== 1) tags.push(`<span class="badge">${esc(multLabel(j))} ${fmtMult(m)}</span>`);
+    if (type === 'fixed' && st !== 'worked') tags.push(`<span class="badge ${st === 'unpaid' ? 'unpaid' : 'leave'}">${STATUSES[st]}</span>`);
+    else if (m !== 1) tags.push(`<span class="badge">${isHoliday(j) ? 'Holiday' : esc(multLabel(j))} ${fmtMult(m)}</span>`);
     if (state.settings.trackPaid && j.paid) tags.push('<span class="badge paid">Paid</span>');
     const rate = rateOf(j);
+    const times = `${esc(fmtTime(j.start))} – ${esc(fmtTime(j.end))}${toMin(j.end) <= toMin(j.start) ? ' (ends next day)' : ''} · ${fmtHours(workedMins(j))}`;
+    const detail = [
+      type === 'fixed' && st !== 'worked' ? (st === 'unpaid' ? 'No pay for this day' : 'Paid day off') : times,
+      brk && st === 'worked' ? `${brk} min break` : '',
+      type === 'unit' ? esc(unitsText(j)) : '',
+      ex ? `+${esc(money(ex))} ${type === 'fixed' ? 'bonus' : 'tips'}` : '',
+      j.seriesId ? 'Repeats' : ''
+    ].filter(Boolean).join(' · ');
     return `<button class="job" data-action="edit-shift" data-id="${esc(j.id)}">
       <span class="t">${opts.date ? `<span class="jd">${esc(fmtDay(j.date))} · </span>` : ''}${esc(j.title || 'Job')}${tags.join('')}</span>
       <span class="p">${esc(money(pay(j)))}</span>
-      <span class="d">${esc(fmtTime(j.start))} – ${esc(fmtTime(j.end))}${toMin(j.end) <= toMin(j.start) ? ' (ends next day)' : ''} · ${fmtHours(workedMins(j))}${brk ? ` · ${brk} min break` : ''}${ex ? ` · +${esc(money(ex))} tips` : ''}${j.seriesId ? ' · Repeats' : ''}</span>
-      <span class="r">${rate ? esc(money(rate)) + '/h' : 'No pay rate'}</span>
+      <span class="d">${detail}</span>
+      <span class="r">${rate ? esc(money(rate) + rateUnit(j)) : 'No pay rate'}</span>
       ${j.notes ? `<span class="n">${esc(j.notes)}</span>` : ''}
     </button>`;
+  }
+
+  /* ---------- Payments received ---------- */
+
+  // Opens "Record payment" for the unpaid shifts in a list: compare what arrived with what was expected.
+  let paySheet = null; // { shifts }
+  function openPaymentSheet(shifts) {
+    const todo = shifts.filter(j => !j.paid && isPast(j)).sort((a, b) => a.date.localeCompare(b.date));
+    if (!todo.length) return toast('Nothing to mark as paid here');
+    const expected = Math.round(totals(todo).total * 100) / 100;
+    const names = [...new Set(todo.map(jobName))];
+    form = null; jobSheet = null; paySheet = { shifts: todo, expected };
+    $('#sheet-body').innerHTML = `
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <button type="button" class="text-btn" data-action="close-sheet">Cancel</button>
+        <span id="sheet-title">Record payment</span>
+        <button type="submit" form="pay-form" class="text-btn strong">Save</button>
+      </div>
+      <form id="pay-form" class="page-form" novalidate>
+        <div class="day-jobs"><span class="eyebrow">Paying for</span>
+          <div><span>${todo.length} ${todo.length === 1 ? 'shift' : 'shifts or days'} · ${esc(names.join(', '))}</span><span></span></div>
+          <div><span>${esc(fmtRange(todo[0].date, todo[todo.length - 1].date))}</span><span></span></div>
+          <div><span>Expected</span><span><b>${esc(money(expected))}</b></span></div>
+        </div>
+        <div class="props">
+          <label class="prop" for="pm-amount"><span class="prop-k">${PROP_ICON.tips}Amount received</span>
+            <span class="prop-v money"><span>${esc(state.settings.currency)}</span><input type="number" id="pm-amount" inputmode="decimal" min="0" step="0.01" value="${expected.toFixed(2)}"></span></label>
+          <label class="prop" for="pm-date"><span class="prop-k">${PROP_ICON.date}Date received</span>
+            <span class="prop-v"><input type="date" id="pm-date" value="${todayKey()}"></span></label>
+        </div>
+        <label class="notes-wrap" for="pm-note"><span class="prop-k">${PROP_ICON.notes}Note</span>
+          <textarea id="pm-note" rows="2" maxlength="500" placeholder="e.g. Payslip #42, paid into savings"></textarea></label>
+        <p class="muted small-text" style="margin:0" id="pm-diff"></p>
+        <p class="muted small-text" style="margin:0">Enter the amount that actually arrived (before or after tax, whichever you compare against). ShiftNote shows any difference so you can follow up an underpayment.</p>
+        <div class="error" id="pm-error" hidden></div>
+        <button type="submit" class="btn primary block">Mark ${todo.length} as paid</button>
+      </form>`;
+    $('#sheet').hidden = false;
+    updatePaymentSheet();
+  }
+
+  function updatePaymentSheet() {
+    if (!paySheet || !$('#pay-form')) return;
+    const got = parseFloat($('#pm-amount').value) || 0, diff = Math.round((got - paySheet.expected) * 100) / 100;
+    $('#pm-diff').innerHTML = !diff ? 'Matches what you expected.'
+      : diff < 0 ? `<b class="neg">${esc(money(-diff))} less</b> than expected.` : `<b class="pos">${esc(money(diff))} more</b> than expected.`;
+  }
+
+  async function savePayment() {
+    const amount = parseFloat($('#pm-amount').value), date = $('#pm-date').value, err = $('#pm-error');
+    if (!(amount >= 0)) { err.textContent = 'Enter the amount you received.'; err.hidden = false; return; }
+    if (!date) { err.textContent = 'Pick the date you were paid.'; err.hidden = false; return; }
+    const { shifts, expected } = paySheet;
+    const payment = await Store.putPayment({
+      date, amount: Math.round(amount * 100) / 100, expected, shiftIds: shifts.map(j => j.id),
+      jobNames: [...new Set(shifts.map(jobName))], from: shifts[0].date, to: shifts[shifts.length - 1].date,
+      note: $('#pm-note').value.trim()
+    });
+    await Store.putJobs(shifts.map(j => ({ ...j, paid: true, paymentId: payment.id })));
+    await reload(); closeForm(); render();
+    toast(`Payment of ${money(payment.amount)} recorded`, {
+      label: 'Undo',
+      run: async () => { await Store.deletePayment(payment.id); await Store.putJobs(shifts); await reload(); render(); toast('Payment removed'); }
+    });
+  }
+
+  async function deletePayment(id) {
+    const pm = state.payments.find(p => p.id === id);
+    if (!pm) return;
+    const linked = allShifts.filter(j => j.paymentId === id);
+    await Store.putJobs(linked.map(j => ({ ...j, paid: false, paymentId: undefined })));
+    await Store.deletePayment(id);
+    await reload(); render();
+    toast(`Payment removed. ${linked.length} shift${linked.length === 1 ? ' is' : 's are'} unpaid again.`, {
+      label: 'Undo',
+      run: async () => { await Store.putPayment(pm); await Store.putJobs(linked); await reload(); render(); toast('Restored'); }
+    });
+  }
+
+  function renderPayments() {
+    const list = [...state.payments].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''));
+    const got = list.reduce((a, p) => a + (+p.amount || 0), 0), exp = list.reduce((a, p) => a + (+p.expected || 0), 0);
+    const diff = Math.round((got - exp) * 100) / 100;
+    const owed = totals(allShifts.filter(j => !j.paid && isPast(j)));
+    const rows = list.map(p => {
+      const d = Math.round(((+p.amount || 0) - (+p.expected || 0)) * 100) / 100;
+      return `<div class="col-12 col-md-6"><div class="pay-row">
+        <div class="pay-main"><b>${esc(money(+p.amount || 0))}</b>
+          <small>${esc(fmtDay(p.date))} · ${esc((p.jobNames || []).join(', '))}${p.from ? ` · for ${esc(p.from === p.to ? fmtShort(p.from) : fmtRange(p.from, p.to))}` : ''}</small>
+          ${p.note ? `<small>${esc(p.note)}</small>` : ''}</div>
+        <div class="pay-side">${d ? `<span class="badge ${d < 0 ? 'unpaid' : 'paid'}">${d < 0 ? '−' : '+'}${esc(money(Math.abs(d)))}</span>` : '<span class="badge paid">Matches</span>'}
+          <small class="muted">expected ${esc(money(+p.expected || 0))}</small>
+          <button class="btn small" data-action="del-payment" data-id="${esc(p.id)}">Remove</button></div>
+      </div></div>`;
+    }).join('');
+    $('#view-history').innerHTML = `
+      <div class="week-head"><h1>History</h1>${histModeSeg()}</div>
+      ${state.settings.trackPaid ? '' : `<div class="notice"><div><b>Payment tracking is off</b><span>Turn on "Track which shifts have been paid" in Settings to mark shifts as paid and record what you received.</span></div>
+        <button class="btn small" data-action="tab" data-tab="settings">Open Settings</button></div>`}
+      <div class="summary-row">
+        <div class="stat"><b>${esc(money(got))}</b><span>Received</span></div>
+        <div class="stat"><b class="${diff < 0 ? 'neg' : ''}">${diff ? (diff < 0 ? '−' : '+') + esc(money(Math.abs(diff))) : esc(money(0))}</b><span>vs expected</span></div>
+        <div class="stat"><b>${esc(money(owed.total))}</b><span>Not paid yet · ${owed.count}</span></div>
+      </div>
+      ${state.settings.trackPaid && owed.count ? `<button class="btn primary" data-action="mark-paid" style="align-self:flex-start">Record a payment</button>` : ''}
+      ${list.length ? `<div class="row g-2">${rows}</div>` : `<div class="empty-state"><strong>No payments recorded yet</strong>
+        <span>When your pay arrives, tap "Mark as paid" on Home or here, and enter the amount you received.</span></div>`}`;
   }
 
   /* ---------- Files: backups and timesheets ---------- */
@@ -705,16 +962,20 @@
     const txt = v => /^[=+\-@\t\r]/.test(String(v || '')) ? "'" + v : String(v || '');
     const q = v => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const n2 = n => (Math.round(n * 100) / 100).toFixed(2);
-    const head = ['Date', 'Day', 'Job', 'Start', 'End', 'Unpaid break (min)', 'Hours', 'Rate per hour', 'Rate type', 'Multiplier',
-      'Tips and allowances', 'Pay', ...(state.settings.trackPaid ? ['Paid'] : []), 'Notes'];
-    const rows = shifts.map(j => [
-      j.date, parseKey(j.date).toLocaleDateString('en', { weekday: 'short' }), txt(jobName(j)), j.start, j.end, breakOf(j),
-      n2(workedMins(j) / 60), n2(rateOf(j)), isHoliday(j) ? 'Public holiday' : (multLabel(j) || 'Ordinary'), multiplier(j),
-      n2(extrasOf(j)), n2(pay(j)), ...(state.settings.trackPaid ? [j.paid ? 'Yes' : 'No'] : []), txt(j.notes)
-    ]);
+    const head = ['Date', 'Day', 'Job', 'Pay type', 'Attendance', 'Start', 'End', 'Unpaid break (min)', 'Hours', 'Units', 'Rate', 'Rate type', 'Multiplier',
+      'Tips, bonus and allowances', 'Pay', ...(state.settings.trackPaid ? ['Paid'] : []), 'Notes'];
+    const rows = shifts.map(j => {
+      const type = payTypeOf(j);
+      return [
+        j.date, parseKey(j.date).toLocaleDateString('en', { weekday: 'short' }), txt(jobName(j)), PAY_TYPES[type], type === 'fixed' ? STATUSES[statusOf(j)] : '',
+        j.start, j.end, breakOf(j), n2(workedMins(j) / 60), type === 'unit' ? unitsOf(j) : '', n2(rateOf(j)) + rateUnit(j),
+        type === 'unit' || type === 'fixed' ? '' : isHoliday(j) ? 'Public holiday' : (multLabel(j) || 'Ordinary'), multiplier(j),
+        n2(extrasOf(j)), n2(pay(j)), ...(state.settings.trackPaid ? [j.paid ? 'Yes' : 'No'] : []), txt(j.notes)
+      ];
+    });
     const t = totals(shifts);
     rows.push([]);
-    rows.push(['Total', '', '', '', '', '', n2(t.mins / 60), '', '', '', n2(t.tips), n2(t.total)]);
+    rows.push(['Total', '', '', '', '', '', '', '', n2(t.mins / 60), '', '', '', '', n2(t.tips), n2(t.total)]);
     return '﻿' + [head, ...rows].map(r => r.map(q).join(',')).join('\r\n');
   }
 
@@ -823,6 +1084,13 @@
         </div>
         <p class="muted small-text" style="margin:0">Current pay period: ${esc(fmtRange(cur.start, cur.end))}. Pick "Pay" on the Home screen to see what you earn each pay period.</p>
         <label class="check"><input type="checkbox" id="track-paid"${state.settings.trackPaid ? ' checked' : ''}> Track which shifts have been paid</label>
+        <div class="grid-2">
+          <div class="field"><label for="tax-rate">Estimated tax (%)</label>
+            <input type="number" id="tax-rate" inputmode="decimal" min="0" max="60" step="0.5" placeholder="0" value="${+state.settings.taxRate || ''}"></div>
+          <div class="field"><label for="super-rate">Super (%)</label>
+            <input type="number" id="super-rate" inputmode="decimal" min="0" max="30" step="0.5" placeholder="0" value="${+state.settings.superRate || ''}"></div>
+        </div>
+        <p class="muted small-text" style="margin:0">Pay is shown before tax. Add your usual tax rate to also see an estimated take-home amount (check a payslip: tax ÷ gross pay). Super is paid by your employer on top of your pay; 12% is the Australian minimum from July 2025.</p>
         <div class="field" style="max-width:180px">
           <label for="currency">Currency symbol</label>
           <input type="text" id="currency" value="${esc(state.settings.currency)}" maxlength="4">
@@ -913,6 +1181,8 @@
     brk: '<svg viewBox="0 0 24 24"><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8.5 3.5v2.5M12 3.5v2.5"/></svg>',
     tips: '<svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 9.5v.01M17.5 14.5v.01"/></svg>',
     paid: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg>',
+    units: '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
+    status: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12.5l2.8 2.8L16 9.5"/></svg>',
     notes: '<svg viewBox="0 0 24 24"><path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14 3.5V8h5M9 12h7M9 15.5h7"/></svg>'
   };
 
@@ -951,21 +1221,22 @@
     if ((profileById(pick) || {}).name === UNTITLED) pick = null;
     const prof = profileById(pick);
     const job = existing || {
-      title: '', date: date || todayKey(), start: '09:00', end: '17:00',
-      rate: null, holiday: null, breakMins: 0, extras: 0, notes: '', paid: false, ...(prefill || {})
+      title: '', date: date || todayKey(), start: (prof && prof.defaultStart) || '09:00', end: (prof && prof.defaultEnd) || '17:00',
+      rate: null, holiday: null, breakMins: 0, extras: 0, units: 0, status: 'worked', notes: '', paid: false, ...(prefill || {})
     };
     form = {
       jobId: prof ? prof.id : null, jobOpen: !prof && !existing && !prefill, newJobOpen: false,
       id: existing ? existing.id : null,
       seriesId: existing ? existing.seriesId || null : null,
       holidayTouched: existing ? (existing.holiday === true || existing.holiday === false) : false,
-      fromClock: !!(prefill && prefill.fromClock),
+      fromClock: !!(prefill && prefill.fromClock), timesTouched: !!(existing || prefill),
       repeat: { mode: 'once', days: [parseKey(job.date).getDay()], until: addDays(job.date, 27) },
       repeatOpen: false
     };
     jobSheet = null;
     const seriesCount = form.seriesId ? state.jobs.filter(j => j.seriesId === form.seriesId).length : 0;
-    const title = existing ? 'Edit shift' : form.fromClock ? 'Clocked out' : 'New shift';
+    const fixed = (existing ? payTypeOf(existing) : prof && prof.payType) === 'fixed';
+    const title = existing ? (fixed ? 'Edit attendance' : 'Edit shift') : form.fromClock ? 'Clocked out' : fixed ? 'Log attendance' : 'New shift';
 
     $('#sheet-body').innerHTML = `
       <div class="grabber"></div>
@@ -983,11 +1254,15 @@
           <div class="menu" id="f-job-menu" hidden></div>
           <label class="prop" for="f-date"><span class="prop-k">${PROP_ICON.date}Date</span>
             <span class="prop-v"><input type="date" id="f-date" required value="${job.date}"></span></label>
+          <label class="prop" for="f-status" id="f-status-row" hidden><span class="prop-k">${PROP_ICON.status}Attendance</span>
+            <span class="prop-v"><select id="f-status" class="inline-select">${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}"${statusOf(job) === k ? ' selected' : ''}>${v}</option>`).join('')}</select></span></label>
+          <label class="prop" for="f-units" id="f-units-row" hidden><span class="prop-k">${PROP_ICON.units}<span id="f-units-label">Units</span></span>
+            <span class="prop-v money"><input type="number" id="f-units" inputmode="decimal" min="0" step="1" placeholder="0" value="${unitsOf(job) || ''}"><span class="unit" id="f-units-unit"></span></span></label>
           <label class="prop" for="f-start"><span class="prop-k">${PROP_ICON.start}Start</span>
             <span class="prop-v"><input type="time" id="f-start" required value="${job.start}"></span></label>
           <label class="prop" for="f-end"><span class="prop-k">${PROP_ICON.end}End</span>
             <span class="prop-v"><input type="time" id="f-end" required value="${job.end}"></span></label>
-          <label class="prop" for="f-break"><span class="prop-k">${PROP_ICON.brk}Unpaid break</span>
+          <label class="prop" for="f-break" id="f-break-row"><span class="prop-k">${PROP_ICON.brk}Unpaid break</span>
             <span class="prop-v money"><input type="number" id="f-break" inputmode="numeric" min="0" step="5" placeholder="0" value="${breakOf(job) || ''}"><span class="unit">min</span></span></label>
 
           ${existing ? (form.seriesId ? `<div class="prop"><span class="prop-k">${PROP_ICON.repeat}Repeat</span><span class="prop-v muted">Part of a repeating shift (${seriesCount} days)</span></div>` : '') : `
@@ -999,7 +1274,7 @@
           <div class="prop" id="f-hol-wrap"><span class="prop-k">${PROP_ICON.holiday}Holiday</span>
             <span class="prop-v hol-v"><small id="f-hol-hint"></small>
               <label class="switch"><input type="checkbox" id="f-holiday" aria-label="Public holiday rate"><i></i></label></span></div>
-          <label class="prop" for="f-extras"><span class="prop-k">${PROP_ICON.tips}Tips & allowances</span>
+          <label class="prop" for="f-extras"><span class="prop-k">${PROP_ICON.tips}<span id="f-extras-label">Tips & allowances</span></span>
             <span class="prop-v money"><span>${esc(state.settings.currency)}</span><input type="number" id="f-extras" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="${extrasOf(job) || ''}"></span></label>
           ${state.settings.trackPaid ? `<div class="prop"><span class="prop-k">${PROP_ICON.paid}Paid</span>
             <span class="prop-v hol-v"><small id="f-paid-hint">${job.paid ? 'Paid' : 'Not paid yet'}</small>
@@ -1010,7 +1285,7 @@
         <div class="day-jobs" id="f-day-jobs"></div>
         <div class="error" id="f-error" hidden></div>
         <div class="calc"><span class="formula" id="f-formula"></span><span class="total" id="f-total"></span></div>
-        <button type="submit" class="btn primary block">${existing ? 'Save changes' : 'Save shift'}</button>
+        <button type="submit" class="btn primary block" id="f-save">${existing ? 'Save changes' : 'Save shift'}</button>
         ${existing ? `<button type="button" class="btn block" data-action="duplicate-shift">Duplicate shift</button>
         <div class="danger-rows">
           <button type="button" class="menu-row danger-row" data-action="delete-shift" data-scope="one">Delete this shift</button>
@@ -1029,7 +1304,7 @@
     const prof = profileById(form.jobId);
     $('#f-page-title').textContent = prof ? prof.name : UNTITLED;
     $('#f-page-title').classList.toggle('empty', !prof);
-    $('#f-job-val').textContent = prof ? (prof.rate ? `${prof.name} · ${money(prof.rate)}/h` : prof.name) : 'No job selected';
+    $('#f-job-val').textContent = prof ? (prof.rate ? `${prof.name} · ${jobRateText(prof)}` : prof.name) : 'No job selected';
     $('#f-job-val').classList.toggle('on', !!prof);
     $('#f-job-btn').setAttribute('aria-expanded', String(form.jobOpen));
     const menu = $('#f-job-menu');
@@ -1038,7 +1313,7 @@
     const list = [...state.profiles].sort((a, b) => a.name.localeCompare(b.name));
     menu.innerHTML = `<div class="menu-label">${list.length ? 'Which job is this shift for?' : 'You have no jobs yet. Create one, or save the shift as Untitled.'}</div>
       ${list.filter(p => p.name !== UNTITLED).map(p => `<button type="button" class="menu-row" role="menuitemradio" aria-checked="${p.id === form.jobId}" data-action="pick-job" data-id="${esc(p.id)}">
-        <span class="mr-main"><span>${esc(p.name)}</span>${p.rate ? `<small>${esc(money(p.rate))}/h</small>` : ''}</span>
+        <span class="mr-main"><span>${esc(p.name)}</span>${p.rate ? `<small>${esc(jobRateText(p))}</small>` : ''}</span>
         ${p.id === form.jobId ? '<svg viewBox="0 0 24 24" class="check"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}</button>`).join('')}
       <button type="button" class="menu-row" role="menuitemradio" aria-checked="${!form.jobId}" data-action="pick-job" data-id="">
         <span class="mr-main"><span>${UNTITLED}</span><small>No job, sort it out later</small></span>
@@ -1090,7 +1365,7 @@
     $('#f-until-row').hidden = r.mode === 'once';
   }
 
-  function closeForm() { $('#sheet').hidden = true; form = null; jobSheet = null; pendingImport = null; }
+  function closeForm() { $('#sheet').hidden = true; form = null; jobSheet = null; pendingImport = null; paySheet = null; }
 
   function readForm() {
     const until = $('#f-until');
@@ -1107,6 +1382,14 @@
       extras: Math.max(0, Math.round((parseFloat($('#f-extras').value) || 0) * 100) / 100),
       notes: $('#f-notes').value.trim()
     };
+    // Pay type: an edited shift keeps the one it was saved with unless it moves to another job.
+    const existing = form && form.id ? state.jobs.find(j => j.id === form.id) : null;
+    const src = existing && existing.jobId === v.jobId ? { payType: payTypeOf(existing), per: existing.per }
+      : { payType: (prof || untitledProfile() || {}).payType, per: (prof || {}).fixedPer };
+    v.payType = PAY_TYPES[src.payType] ? src.payType : 'hourly';
+    if (v.payType === 'fixed') { v.per = FIXED_PER[src.per] ? src.per : 'week'; v.status = $('#f-status').value; }
+    if (v.payType === 'unit') v.units = Math.max(0, parseFloat($('#f-units').value) || 0);
+    if (v.payType === 'fixed' && v.status !== 'worked') v.breakMins = 0;
     if ($('#f-paid')) v.paid = $('#f-paid').checked;
     return v;
   }
@@ -1128,7 +1411,7 @@
     if (!v.date) return fail('Pick the date of the shift.');
     if (!v.start || !v.end) return fail('Enter both a start time and an end time.');
     if (v.start === v.end) return fail('Start and end time are the same. Change one of them.');
-    if (v.breakMins >= span(v).mins) return fail('The unpaid break is as long as the shift. Shorten the break or change the times.');
+    if (!isAbsence(v) && v.breakMins >= span(v).mins) return fail('The unpaid break is as long as the shift. Shorten the break or change the times.');
     const r = form.id ? { mode: 'once' } : form.repeat;
     if (r.mode !== 'once') {
       if (!r.until) return fail('Pick the last day this shift repeats until.');
@@ -1180,28 +1463,58 @@
         `<div><span>${esc(j.title || 'Job')}</span><span>${esc(fmtTime(j.start))} – ${esc(fmtTime(j.end))}</span></div>`).join('')
       : '';
 
+    const type = v.payType, absent = type === 'fixed' && v.status !== 'worked';
+    $('#f-status-row').hidden = type !== 'fixed';
+    $('#f-units-row').hidden = type !== 'unit';
+    $('#f-break-row').hidden = absent;
+    $('#f-hol-wrap').hidden = type === 'unit' || type === 'fixed';
+    $('#f-extras-label').textContent = type === 'fixed' ? 'Bonus & allowances' : 'Tips & allowances';
+    if (type === 'unit') {
+      const un = unitNameOf(v);
+      $('#f-units-label').textContent = un[0].toUpperCase() + plural(un).slice(1);
+      $('#f-units-unit').textContent = `× ${money(rateOf(v))}`;
+    }
+    if (!form.id) $('#sheet-title').textContent = form.fromClock ? 'Clocked out' : type === 'fixed' ? 'Log attendance' : 'New shift';
+    if (!form.id) $('#f-save').textContent = type === 'fixed' ? 'Save attendance' : 'Save shift';
+
     const err = $('#f-error');
     if (v.date && v.start && v.end && v.start !== v.end) {
       const crosses = toMin(v.end) <= toMin(v.start);
       const res = validate(v);
       const dates = res.dates.length ? res.dates : occurrences(v, form.id ? { mode: 'once' } : form.repeat).slice(0, MAX_REPEATS);
-      const shiftOn = d => ({ ...v, date: d, holiday: holidayValue(d, box.checked) });
+      const shiftOn = d => ({ ...v, id: '__new-' + d, date: d, holiday: holidayValue(d, box.checked) });
+      const news = dates.map(shiftOn);
+      // Fixed income depends on the other days logged in the period, so work it out as if this were saved.
+      const virtual = type === 'fixed' ? allShifts.filter(j => j.id !== form.id).concat(news) : null;
       const rate = rateOf(v), worked = workedMins(v);
       let total = 0, boosted = 0;
-      for (const d of dates) {
-        const s = shiftOn(d);
-        if (multiplier(s) !== 1) boosted++;
-        total += pay(s);
+      for (const sh of news) {
+        if (multiplier(sh) !== 1) boosted++;
+        total += parts(sh, virtual).total;
       }
-      const first = shiftOn(dates[0] || v.date), m = multiplier(first);
+      const first = news[0] || shiftOn(v.date), m = multiplier(first);
       const brk = v.breakMins ? ` after a ${v.breakMins} min break` : '';
+      const n = news.length, many = n > 1 ? `${n} ${type === 'fixed' ? 'days' : 'shifts'} · ` : '';
+      const tips = v.extras ? ` + ${money(v.extras)}${n > 1 ? ' each' : ''}` : '';
+      let text;
       if (!rate) {
-        $('#f-formula').textContent = `${dates.length > 1 ? dates.length + ' shifts × ' : ''}${fmtHours(worked)}${brk} · no pay rate yet. ${v.jobId ? 'Set one on this job in the Jobs tab.' : 'Pick a job, or set a rate for Untitled in the Jobs tab.'}`;
-      } else if (dates.length > 1) {
-        $('#f-formula').textContent = `${dates.length} shifts × ${fmtHours(worked)}${brk} at ${money(rate)}/h${boosted ? ` · ${boosted} at penalty or holiday rates` : ''}${v.extras ? ` · +${money(v.extras)} each` : ''}`;
+        text = `${many}${type === 'hourly' ? fmtHours(worked) + brk + ' · ' : ''}no pay rate yet. ${v.jobId ? 'Set one on this job in the Jobs tab.' : 'Pick a job, or set a rate for Untitled in the Jobs tab.'}`;
+      } else if (type === 'fixed') {
+        const sh = fixedShare(first, virtual), per = sh.period.per;
+        text = absent && v.status === 'unpaid'
+          ? `Unpaid leave: no pay for this day. ${sh.logged} of ${sh.expected} working days logged this ${per}.`
+          : `${money(rate)}/${per} ÷ ${sh.days} days = ${money(rate / sh.days)} a day · ${sh.logged} of ${sh.expected} working days logged this ${per}${n > 1 ? ' (first one)' : ''}${tips}`;
+      } else if (type === 'unit') {
+        text = `${many}${unitsText(v)} × ${money(rate)}${tips}`;
+      } else if (type === 'shift') {
+        text = `${many}${money(rate)} per shift${n === 1 && m !== 1 ? ` × ${Math.round(m * 100) / 100} ${multLabel(first).toLowerCase()}` : boosted ? ` · ${boosted} at penalty or holiday rates` : ''}${tips}`;
       } else {
-        $('#f-formula').textContent = `${fmtHours(worked)}${crosses ? ' (ends next day)' : ''}${brk} × ${money(rate)}/h${m !== 1 ? ` × ${Math.round(m * 100) / 100} ${multLabel(first).toLowerCase()}` : ''}${v.extras ? ` + ${money(v.extras)}` : ''}`;
+        const ot = overtimeOf(v), otMins = ot ? Math.max(0, worked - ot.after * 60) : 0;
+        text = n > 1
+          ? `${n} shifts × ${fmtHours(worked)}${brk} at ${money(rate)}/h${boosted ? ` · ${boosted} at penalty or holiday rates` : ''}${tips}`
+          : `${fmtHours(worked)}${crosses ? ' (ends next day)' : ''}${brk} × ${money(rate)}/h${m !== 1 ? ` × ${Math.round(m * 100) / 100} ${multLabel(first).toLowerCase()}` : ''}${otMins ? ` · ${fmtHours(otMins)} overtime ${fmtMult(Math.max(m, ot.mult))}` : ''}${tips}`;
       }
+      $('#f-formula').textContent = text;
       $('#f-total').textContent = money(total);
       const showNow = res.problem && /overlap|break/.test(res.problem);
       if (showNow) { err.textContent = res.problem; err.hidden = false; } else if (err.dataset.kind !== 'submit') err.hidden = true;
@@ -1258,35 +1571,53 @@
 
   let jobSheet = null; // { id }
 
+  function jobRateText(p) {
+    if (!p.rate) return '';
+    const t = PAY_TYPES[p.payType] ? p.payType : 'hourly';
+    const unit = t === 'hourly' ? '/h' : t === 'shift' ? '/shift' : t === 'unit' ? '/' + ((p.unitName || '').trim() || 'unit') : '/' + (FIXED_PER[p.fixedPer] || 'week');
+    return money(p.rate) + unit;
+  }
+
   function renderJobs() {
     const list = [...state.profiles].sort((a, b) => a.name.localeCompare(b.name));
     const rows = list.map(p => {
-      const sh = shiftsOf(p.id), t = totals(sh);
+      const sh = shiftsOf(p.id), t = totals(sh), type = PAY_TYPES[p.payType] ? p.payType : 'hourly';
+      const meta = [
+        p.rate ? esc(jobRateText(p)) : '<span class="warn">No pay rate</span>',
+        type !== 'hourly' ? PAY_TYPES[type] : '',
+        type === 'fixed' ? `${t.count} day${t.count === 1 ? '' : 's'} logged` : `${t.count} shift${t.count === 1 ? '' : 's'} · ${fmtHours(t.mins)}`,
+        esc(penaltyText(p))
+      ].filter(Boolean).join(' · ');
       return `<div class="col-12 col-md-6 col-xl-4"><button class="job-row w-100" data-action="edit-profile" data-id="${esc(p.id)}">
-        <span class="jr-icon">${PROP_ICON.job}</span>
+        <span class="jr-icon">${type === 'fixed' ? PROP_ICON.date : type === 'unit' ? PROP_ICON.units : PROP_ICON.job}</span>
         <span class="jr-main"><span class="jr-name">${esc(p.name)}</span>
-          <span class="jr-meta">${p.rate ? esc(money(p.rate)) + '/h · ' : '<span class="warn">No pay rate</span> · '}${t.count} shift${t.count === 1 ? '' : 's'} · ${fmtHours(t.mins)}${penaltyText(p) ? ' · ' + esc(penaltyText(p)) : ''}</span></span>
+          <span class="jr-meta">${meta}</span></span>
         <span class="jr-total">${esc(money(t.total))}</span>
       </button></div>`;
     }).join('');
     $('#view-jobs').innerHTML = `
       <h1>Jobs</h1>
-      <p class="muted" style="margin:-8px 0 0;font-size:.875rem">The places or roles you work. Each shift you log belongs to one of these jobs.</p>
+      <p class="muted" style="margin:-8px 0 0;font-size:.875rem">The places or roles you work. Each one can be paid by the hour, per shift, per unit (like per delivery) or a fixed amount per week, fortnight, month or year.</p>
       <div class="job-rows row g-1">${rows || ''}
         <div class="col-12"><button class="new-row" data-action="new-profile" style="margin-top:0"><span>+</span> New job</button></div>
       </div>`;
   }
 
-  // "Sat ×1.25, Sun ×1.5" for the rates that differ from the defaults.
+  // "Sat ×1.25, Sun ×1.5, overtime after 8h ×1.5" for the settings that differ from the defaults.
   function penaltyText(p) {
-    const pen = penaltiesOf({ jobId: p.id });
-    return [pen.sat !== 1 && `Sat ${fmtMult(pen.sat)}`, pen.sun !== 1 && `Sun ${fmtMult(pen.sun)}`, pen.hol !== 2 && `Holiday ${fmtMult(pen.hol)}`].filter(Boolean).join(', ');
+    const type = PAY_TYPES[p.payType] ? p.payType : 'hourly';
+    if (type === 'unit' || type === 'fixed') return '';
+    const pen = penaltiesOf({ jobId: p.id }), ot = type === 'hourly' && overtimeOf({ jobId: p.id });
+    return [pen.sat !== 1 && `Sat ${fmtMult(pen.sat)}`, pen.sun !== 1 && `Sun ${fmtMult(pen.sun)}`, pen.hol !== 2 && `Holiday ${fmtMult(pen.hol)}`,
+      ot && `overtime after ${ot.after}h ${fmtMult(ot.mult)}`].filter(Boolean).join(', ');
   }
 
   function openJobSheet({ id } = {}) {
     const p = id ? profileById(id) : null;
-    jobSheet = { id: p ? p.id : null };
+    const type = p && PAY_TYPES[p.payType] ? p.payType : 'hourly';
+    jobSheet = { id: p ? p.id : null, type, origType: type, shifts: p ? shiftsOf(p.id).length : 0, workDays: [...workDaysOf(p)] };
     const pen = p ? penaltiesOf({ jobId: p.id }) : { ...DEFAULT_PEN };
+    const ot = p && overtimeOf({ jobId: p.id });
     const penInput = (k, label) => `<label class="prop" for="p-pen-${k}"><span class="prop-k">${PROP_ICON.rate}${label}</span>
             <span class="prop-v money"><span>×</span><input type="number" id="p-pen-${k}" inputmode="decimal" min="0.1" max="10" step="0.05" value="${pen[k]}"><span class="unit">${k === 'hol' ? 'default ×2' : 'default ×1'}</span></span></label>`;
     form = null;
@@ -1300,56 +1631,131 @@
       </div>
       <form id="profile-form" class="page-form" novalidate>
         <input type="text" class="page-title-input" id="p-name" maxlength="60" placeholder="Job name" aria-label="Job name" value="${esc(p ? p.name : '')}">
+        <div class="field"><span class="label">How are you paid?</span>
+          <div class="pay-types" role="radiogroup" aria-label="Pay type">${Object.entries(PAY_TYPES).map(([k, v]) =>
+            `<button type="button" class="chip" role="radio" data-action="pay-type" data-type="${k}" aria-checked="${k === type}" aria-pressed="${k === type}">${v}</button>`).join('')}</div>
+          <small class="muted" id="p-type-hint"></small>
+        </div>
         <div class="props">
-          <label class="prop" for="p-rate"><span class="prop-k">${PROP_ICON.rate}Pay rate</span>
-            <span class="prop-v money"><span>${esc(state.settings.currency)}</span><input type="number" id="p-rate" inputmode="decimal" min="0" step="0.01" placeholder="Empty" value="${p && p.rate ? p.rate : ''}"><span class="unit">/ hour</span></span></label>
-          ${p && sh.length ? `<label class="check" style="padding:6px 4px"><input type="checkbox" id="p-apply"> Also use this rate for the ${sh.length} shift${sh.length === 1 ? '' : 's'} already logged</label>` : ''}
-          <details class="pen-box"${p && penaltyText(p) ? ' open' : ''}>
+          <label class="prop" for="p-rate"><span class="prop-k">${PROP_ICON.rate}<span id="p-rate-label">Pay rate</span></span>
+            <span class="prop-v money"><span>${esc(state.settings.currency)}</span><input type="number" id="p-rate" inputmode="decimal" min="0" step="0.01" placeholder="Empty" value="${p && p.rate ? p.rate : ''}">
+              <span class="unit" id="p-rate-unit">/ hour</span>
+              <select id="p-per" aria-label="Fixed amount per" class="inline-select">${Object.keys(FIXED_PER).map(k => `<option value="${k}"${(p && p.fixedPer || 'week') === k ? ' selected' : ''}>per ${k}</option>`).join('')}</select>
+            </span></label>
+          <label class="prop pt-unit" for="p-unit"><span class="prop-k">${PROP_ICON.units}Unit name</span>
+            <span class="prop-v"><input type="text" id="p-unit" maxlength="24" placeholder="e.g. delivery, bin, item" value="${esc(p && p.unitName || '')}"></span></label>
+          <div class="prop pt-fixed" style="cursor:default"><span class="prop-k">${PROP_ICON.date}Working days</span>
+            <span class="prop-v"><span class="day-chips inline" id="p-days" role="group" aria-label="Working days">${WEEK_ORDER.map(d =>
+              `<button type="button" class="chip" data-action="p-workday" data-day="${d}" aria-pressed="${jobSheet.workDays.includes(d)}" aria-label="${DOW_NAMES[d]}">${esc(DOW_SHORT[d].slice(0, 2))}</button>`).join('')}</span></span></div>
+          <label class="prop" for="p-start"><span class="prop-k">${PROP_ICON.start}Usual start</span>
+            <span class="prop-v"><input type="time" id="p-start" value="${esc(p && p.defaultStart || '09:00')}"></span></label>
+          <label class="prop" for="p-end"><span class="prop-k">${PROP_ICON.end}Usual end</span>
+            <span class="prop-v"><input type="time" id="p-end" value="${esc(p && p.defaultEnd || '17:00')}"></span></label>
+          ${p && sh.length ? `<label class="check" style="padding:6px 4px"><input type="checkbox" id="p-apply"> Also use this pay for the ${sh.length} ${type === 'fixed' ? 'day' : 'shift'}${sh.length === 1 ? '' : 's'} already logged</label>` : ''}
+          <details class="pen-box pt-hourly pt-shift"${p && penaltyText(p) ? ' open' : ''}>
             <summary>Penalty rates <small>Weekend and public holiday multipliers</small></summary>
             ${penInput('sat', 'Saturday')}
             ${penInput('sun', 'Sunday')}
             ${penInput('hol', 'Public holiday')}
-            <p class="muted small-text" style="margin:4px 4px 2px">The hourly rate is multiplied by these on those days, for example ×1.25 for time and a quarter. They apply to every shift of this job, including ones already logged.</p>
+            <p class="muted small-text" style="margin:4px 4px 2px">The rate is multiplied by these on those days, for example ×1.25 for time and a quarter. They apply to every shift of this job, including ones already logged.</p>
           </details>
-          ${p ? `<div class="prop"><span class="prop-k">${PROP_ICON.start}Shifts</span><span class="prop-v">${t.count} · ${fmtHours(t.mins)}</span></div>
+          <details class="pen-box pt-hourly"${ot ? ' open' : ''}>
+            <summary>Overtime <small>Higher rate after a number of hours in one shift</small></summary>
+            <label class="prop" for="p-ot-after"><span class="prop-k">${PROP_ICON.start}After</span>
+              <span class="prop-v money"><input type="number" id="p-ot-after" inputmode="decimal" min="0" max="24" step="0.5" placeholder="Off" value="${ot ? ot.after : ''}"><span class="unit">hours in a shift</span></span></label>
+            <label class="prop" for="p-ot-mult"><span class="prop-k">${PROP_ICON.rate}Overtime rate</span>
+              <span class="prop-v money"><span>×</span><input type="number" id="p-ot-mult" inputmode="decimal" min="1" max="10" step="0.05" value="${ot ? ot.mult : 1.5}"></span></label>
+            <p class="muted small-text" style="margin:4px 4px 2px">Leave "After" empty for no overtime. If a penalty rate is higher, the higher one is used.</p>
+          </details>
+          ${p ? `<div class="prop"><span class="prop-k">${PROP_ICON.start}${type === 'fixed' ? 'Days logged' : 'Shifts'}</span><span class="prop-v">${t.count}${type === 'fixed' ? '' : ' · ' + fmtHours(t.mins)}</span></div>
           <div class="prop"><span class="prop-k">${PROP_ICON.rate}Total payout</span><span class="prop-v">${esc(money(t.total))}</span></div>` : ''}
         </div>
-        <p class="muted" style="margin:0;font-size:.8125rem">Every shift you add for this job is paid at this rate. If the rate changes later, shifts already logged keep the old rate unless you tick the box above.</p>
+        <p class="muted small-text" style="margin:0" id="p-explain"></p>
         <div class="error" id="p-error" hidden></div>
         <button type="submit" class="btn primary block">${p ? 'Save changes' : 'Save job'}</button>
-        ${p ? `<button type="button" class="btn block" data-action="add-shift-for" data-id="${esc(p.id)}">Add a shift for this job</button>
-        <div class="danger-rows"><button type="button" class="menu-row danger-row" data-action="delete-profile">${sh.length ? `Delete job and its ${sh.length} shift${sh.length === 1 ? '' : 's'}` : 'Delete job'}</button></div>` : ''}
+        ${p ? `<button type="button" class="btn block" data-action="add-shift-for" data-id="${esc(p.id)}">${type === 'fixed' ? 'Log attendance for this job' : 'Add a shift for this job'}</button>
+        <div class="danger-rows"><button type="button" class="menu-row danger-row" data-action="delete-profile">${sh.length ? `Delete job and its ${sh.length} ${type === 'fixed' ? 'day' : 'shift'}${sh.length === 1 ? '' : 's'}` : 'Delete job'}</button></div>` : ''}
       </form>`;
     $('#sheet').hidden = false;
+    updateJobSheet();
     if (!p) setTimeout(() => $('#p-name').focus({ preventScroll: true }), 50);
+  }
+
+  // Shows the fields for the chosen pay type and explains how it pays.
+  function updateJobSheet() {
+    if (!jobSheet || !$('#profile-form')) return;
+    const type = jobSheet.type, rate = parseFloat($('#p-rate').value) || 0, cur = state.settings.currency;
+    for (const el of document.querySelectorAll('#profile-form [class*="pt-"]')) {
+      el.hidden = ![...el.classList].some(c => c === 'pt-' + type);
+    }
+    document.querySelectorAll('[data-action="pay-type"]').forEach(b => {
+      b.setAttribute('aria-checked', String(b.dataset.type === type)); b.setAttribute('aria-pressed', String(b.dataset.type === type));
+    });
+    const unitName = ($('#p-unit').value || '').trim() || 'unit';
+    $('#p-rate-label').textContent = type === 'fixed' ? 'Amount' : 'Pay rate';
+    $('#p-rate-unit').textContent = type === 'hourly' ? '/ hour' : type === 'shift' ? '/ shift' : type === 'unit' ? '/ ' + unitName : '';
+    $('#p-rate-unit').hidden = type === 'fixed';
+    $('#p-per').hidden = type !== 'fixed';
+    const per = $('#p-per').value, days = jobSheet.workDays.length;
+    const perDays = { week: days, fortnight: days * 2, month: Math.round(days * 52 / 12 * 10) / 10, year: days * 52 }[per];
+    $('#p-type-hint').textContent = {
+      hourly: 'Paid for the hours you work.',
+      shift: 'A set amount for each shift or day, whatever its length.',
+      unit: 'Paid for each piece of work, like each delivery, bin or item.',
+      fixed: 'A set amount, like $500 a week. Log your attendance each day.'
+    }[type];
+    $('#p-explain').textContent = type === 'fixed'
+      ? (rate && days ? `Log each day you work (or take paid leave). A full ${per} of ${per === 'month' ? 'about ' : ''}${perDays} working days earns ${money(rate)}, so each day is about ${money(rate / perDays)}. Unpaid leave days take their share off, and extra days never earn more than ${money(rate)}.`
+        : 'Pick the days you normally work. A full period of attendance earns the whole amount.')
+      : type === 'unit' ? `Each shift asks how many ${plural(unitName)} you did. Pay = number × ${rate ? money(rate) : 'the rate'}.`
+      : 'Every shift you add for this job is paid at this rate. If the rate changes later, shifts already logged keep the old rate unless you tick the box above.';
+    if (jobSheet.shifts && type !== jobSheet.origType) $('#p-explain').textContent += ` The ${jobSheet.shifts} already logged keep their old pay type unless you tick "Also use this pay" above.`;
+    if (type === 'fixed' && !$('#p-rate').placeholder.startsWith('e.g')) $('#p-rate').placeholder = 'e.g. 500';
   }
 
   async function saveJobSheet() {
     const name = $('#p-name').value.trim(), rate = parseFloat($('#p-rate').value);
     const err = $('#p-error');
-    if (!name) { err.textContent = 'Give the job a name, for example the business or role.'; err.hidden = false; return; }
-    if (state.profiles.some(p => p.id !== jobSheet.id && p.name.toLowerCase() === name.toLowerCase())) {
-      err.textContent = `You already have a job called "${name}". Pick a different name.`; err.hidden = false; return;
-    }
+    const fail = msg => { err.textContent = msg; err.hidden = false; };
+    if (!name) return fail('Give the job a name, for example the business or role.');
+    if (state.profiles.some(p => p.id !== jobSheet.id && p.name.toLowerCase() === name.toLowerCase())) return fail(`You already have a job called "${name}". Pick a different name.`);
     const prev = jobSheet.id ? profileById(jobSheet.id) : {};
-    if (!(rate > 0) && name !== UNTITLED) { err.textContent = 'Enter the pay rate per hour for this job.'; err.hidden = false; return; }
+    const type = jobSheet.type;
+    if (!(rate > 0) && name !== UNTITLED) {
+      return fail(type === 'fixed' ? 'Enter the amount you are paid, for example 500 per week.' : type === 'unit' ? 'Enter the amount you are paid for each unit.' : type === 'shift' ? 'Enter the amount you are paid for each shift.' : 'Enter the pay rate per hour for this job.');
+    }
+    if (type === 'fixed' && !jobSheet.workDays.length) return fail('Pick at least one working day.');
     const penalties = {};
     for (const k of ['sat', 'sun', 'hol']) {
       const n = parseFloat($('#p-pen-' + k).value);
-      if (!(n > 0 && n <= 10)) { err.textContent = 'Penalty rates must be between ×0.1 and ×10. Use 1 for the normal rate.'; err.hidden = false; return; }
+      if (!(n > 0 && n <= 10)) return fail('Penalty rates must be between ×0.1 and ×10. Use 1 for the normal rate.');
       penalties[k] = Math.round(n * 1000) / 1000;
     }
-    const saved = await Store.putJobProfile({ ...prev, name, rate: rate > 0 ? rate : null, penalties });
+    const otAfter = parseFloat($('#p-ot-after').value), otMult = parseFloat($('#p-ot-mult').value);
+    let overtime = null;
+    if (type === 'hourly' && otAfter > 0) {
+      if (!(otMult > 1 && otMult <= 10)) return fail('The overtime rate must be more than ×1, for example ×1.5.');
+      if (otAfter > 24) return fail('Overtime must start within 24 hours.');
+      overtime = { after: otAfter, mult: Math.round(otMult * 1000) / 1000 };
+    }
+    const defaultStart = $('#p-start').value || '09:00', defaultEnd = $('#p-end').value || '17:00';
+    const saved = await Store.putJobProfile({
+      ...prev, name, rate: rate > 0 ? rate : null, penalties, payType: type, overtime,
+      unitName: ($('#p-unit').value || '').trim(), fixedPer: $('#p-per').value, workDays: [...jobSheet.workDays].sort(),
+      defaultStart, defaultEnd
+    });
     const changes = [];
-    const applyRate = jobSheet.id && $('#p-apply') && $('#p-apply').checked;
+    const apply = jobSheet.id && $('#p-apply') && $('#p-apply').checked;
     for (const sh of shiftsOf(saved.id)) {
-      if (applyRate || (jobSheet.id && prev.name !== name)) changes.push({ ...sh, ...(applyRate ? { rate: saved.rate } : {}), title: name });
+      if (apply || (jobSheet.id && prev.name !== name)) {
+        changes.push({ ...sh, ...(apply ? { rate: saved.rate, payType: type, per: type === 'fixed' ? saved.fixedPer : undefined } : {}), title: name });
+      }
     }
     if (changes.length) await Store.putJobs(changes);
     if (jobSheet.id && prev.name !== name && state.jobFilter === prev.name) state.jobFilter = name;
     const isNew = !jobSheet.id;
     await reload(); closeForm(); render();
-    toast(isNew ? `Job "${name}" added. Add shifts with the + button.` : 'Job updated');
+    toast(isNew ? (type === 'fixed' ? `Job "${name}" added. Log your attendance with the + button.` : `Job "${name}" added. Add shifts with the + button.`) : 'Job updated');
   }
 
   /* ---------- Misc ---------- */
@@ -1371,6 +1777,12 @@
     run: async () => { await Store.putJobs(before); await reload(); render(); toast('Restored'); }
   });
 
+  // Undo for something just added: removes it again.
+  const undoDelete = added => ({
+    label: 'Undo',
+    run: async () => { await Store.deleteJobs(added.map(j => j.id)); await reload(); render(); toast('Removed'); }
+  });
+
   async function reload() {
     [state.jobs, state.profiles, state.holidays, state.settings, state.active] = await Promise.all(
       [Store.listJobs(), Store.listJobProfiles(), Store.listHolidays(), Store.getSettings(), Store.getActive()]);
@@ -1383,7 +1795,9 @@
       [state.jobs, state.profiles] = await Promise.all([Store.listJobs(), Store.listJobProfiles()]);
       state.jobs = state.jobs.filter(j => j && /^\d{4}-\d{2}-\d{2}$/.test(j.date) && /^\d{1,2}:\d{2}$/.test(j.start) && /^\d{1,2}:\d{2}$/.test(j.end));
     }
-    state.snapshots = await Store.listSnapshots();
+    allShifts = state.jobs; fixedCache.clear();
+    [state.payments, state.snapshots] = await Promise.all([Store.listPayments(), Store.listSnapshots()]);
+    if (!Array.isArray(state.payments)) state.payments = [];
     state.storageOk = Store.healthy();
   }
 
@@ -1481,14 +1895,6 @@
     });
   }
 
-  async function markPaid(shifts) {
-    const todo = shifts.filter(j => !j.paid && isPast(j));
-    if (!todo.length) return;
-    await Store.putJobs(todo.map(j => ({ ...j, paid: true })));
-    await reload(); render();
-    toast(`Marked ${todo.length} shift${todo.length === 1 ? '' : 's'} as paid`, undoWith(todo));
-  }
-
   document.addEventListener('click', async e => {
     const el = e.target.closest('[data-action]');
     const menu = $('#compose-menu');
@@ -1543,6 +1949,12 @@
         const m = $('#compose-menu'); m.hidden = !m.hidden; break;
       }
       case 'new-profile': $('#compose-menu').hidden = true; openJobSheet(); break;
+      case 'pay-type': jobSheet.type = el.dataset.type; updateJobSheet(); break;
+      case 'p-workday': {
+        const d = +el.dataset.day, w = jobSheet.workDays;
+        jobSheet.workDays = w.includes(d) ? w.filter(x => x !== d) : [...w, d];
+        el.setAttribute('aria-pressed', String(jobSheet.workDays.includes(d))); updateJobSheet(); break;
+      }
       case 'edit-profile': openJobSheet({ id: el.dataset.id }); break;
       case 'add-shift-for': openForm({ jobId: el.dataset.id }); break;
       case 'delete-profile': {
@@ -1557,6 +1969,8 @@
       case 'toggle-jobpick': form.jobOpen = !form.jobOpen; form.newJobOpen = false; renderJobPick(); break;
       case 'pick-job': {
         form.jobId = el.dataset.id || null; form.jobOpen = false;
+        const pj = profileById(form.jobId);
+        if (!form.id && !form.timesTouched && pj) { $('#f-start').value = pj.defaultStart || '09:00'; $('#f-end').value = pj.defaultEnd || '17:00'; }
         $('#f-error').dataset.kind = ''; renderJobPick(); updateForm(); break;
       }
       case 'new-job-inline': form.newJobOpen = true; renderJobPick(); break;
@@ -1571,6 +1985,7 @@
         form.repeat.days = days.includes(d) ? days.filter(x => x !== d) : [...days, d];
         renderRepeat(); $('#f-error').dataset.kind = ''; updateForm(); break;
       }
+      case 'attend-today': await attendToday(el.dataset.id); break;
       case 'clock-in':
         menu.hidden = true;
         if (state.active) { setTab('home'); toast('You are already clocked in'); break; }
@@ -1591,7 +2006,11 @@
       case 'mark-paid': {
         const list = el.dataset.search ? searchResults().shifts
           : jobsBetween(el.dataset.from || null, el.dataset.to || null).filter(j => !state.jobFilter || jobName(j) === state.jobFilter);
-        await markPaid(list); break;
+        openPaymentSheet(list); break;
+      }
+      case 'del-payment': {
+        if (!confirmTap(el, 'Tap again to remove')) break;
+        await deletePayment(el.dataset.id); break;
       }
       case 'show-upcoming': {
         const t = todayKey(), last = state.jobs.map(j => j.date).sort().pop() || t;
@@ -1667,6 +2086,8 @@
   });
 
   document.addEventListener('input', e => {
+    if (e.target.closest && e.target.closest('#profile-form')) { updateJobSheet(); return; }
+    if (e.target.closest && e.target.closest('#pay-form')) { updatePaymentSheet(); return; }
     if (e.target.id === 's-text') {
       // Search as you type, keeping the cursor in the box.
       state.search.text = e.target.value;
@@ -1681,6 +2102,7 @@
     if (e.target.id === 'f-notes') return;
     if (e.target.closest('#job-form')) {
       const err = $('#f-error'); err.dataset.kind = '';
+      if (e.target.id === 'f-start' || e.target.id === 'f-end') form.timesTouched = true;
       if (e.target.id === 'f-date' && e.target.value && form.repeat.mode === 'once') {
         form.repeat.days = [parseKey(e.target.value).getDay()];
         form.repeat.until = addDays(e.target.value, 27);
@@ -1709,6 +2131,10 @@
       const type = $('#pay-type').value, anchor = $('#pay-anchor').value || mondayOf(todayKey());
       state.settings.payCycle = { type, anchor };
       await Store.saveSettings(state.settings); render(); toast('Pay cycle updated');
+    } else if (id === 'tax-rate' || id === 'super-rate') {
+      const n = parseFloat(e.target.value);
+      state.settings[id === 'tax-rate' ? 'taxRate' : 'superRate'] = n > 0 && n < 100 ? n : 0;
+      await Store.saveSettings(state.settings); toast(id === 'tax-rate' ? 'Tax estimate updated' : 'Super estimate updated');
     } else if (id === 'track-paid') {
       state.settings.trackPaid = e.target.checked;
       await Store.saveSettings(state.settings); render();
@@ -1731,6 +2157,7 @@
       return saveForm();
     }
     if (e.target.id === 'profile-form') return saveJobSheet();
+    if (e.target.id === 'pay-form') return savePayment();
     if (e.target.id === 'hol-form') {
       const date = $('#hol-date').value, err = $('#hol-error');
       if (!date) { err.textContent = 'Pick the date of the holiday.'; err.hidden = false; return; }
@@ -1747,7 +2174,7 @@
   window.addEventListener('storage', async e => {
     if (!e.key || !Store.ownsKey(e.key)) return;
     await reload();
-    if (!form && !jobSheet) render();
+    if (!form && !jobSheet && !paySheet) render();
   });
 
   Store.onWriteError(() => {
@@ -1832,5 +2259,5 @@
   })();
 
   // Exposed for tests in the browser console.
-  window.PayrateDebug = { span, findOverlap, pay, isHoliday, multiplier, workedMins, totals, state };
+  window.PayrateDebug = { span, findOverlap, pay, parts, fixedShare, isHoliday, multiplier, workedMins, totals, state };
 })();

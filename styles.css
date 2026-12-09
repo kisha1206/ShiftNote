@@ -950,3 +950,31 @@ main > .view { max-width: 720px; }
 
 /* Five period buttons fit on small phones */
 @media (max-width: 400px) { .seg button { padding: 4px 8px; font-size: .8125rem; } }
+
+/* ---------- Pay types, attendance, payments ---------- */
+.pay-types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pay-types .chip { padding: 8px 4px; color: var(--ink); }
+@media (max-width: 380px) { .pay-types { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.inline-select {
+  border: 0; background: var(--tag-gray); border-radius: 4px; padding: 3px 6px; font-size: .875rem; color: var(--ink); max-width: 100%;
+}
+.day-chips.inline { padding: 0; gap: 3px; width: 100%; }
+.day-chips.inline .chip { padding: 5px 0; font-size: .75rem; }
+.badge.leave { background: var(--accent-soft); color: var(--accent-text); }
+.badge.unpaid { background: var(--danger-soft); color: var(--danger); }
+.payout-extra { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); padding-top: 10px; font-size: .875rem; }
+.payout-extra div { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
+.payout-extra b { color: var(--ink); }
+.attend-card { gap: 10px; }
+.attend-bar { height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; }
+.attend-bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .2s; }
+.pay-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 12px; border-radius: 10px; background: var(--surface-2); height: 100%; }
+.pay-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pay-main b { font-size: 1.125rem; }
+.pay-main small { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+.pay-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+.pay-side small { font-size: .75rem; }
+b.neg, .neg { color: var(--danger); }
+b.pos, .pos { color: var(--green-text); }
+.history-seg-wrap { overflow-x: auto; }
+.summary-row .stat b { white-space: nowrap; overflow-wrap: normal; font-size: clamp(.875rem, 4.1vw, 1.125rem); }

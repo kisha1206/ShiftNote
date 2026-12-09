@@ -24,6 +24,12 @@
  *   Settings { currency, lastRate, region, hiddenHolidays: ['YYYY-MM-DD'], lastJobId?,
  *              payCycle?: { type: 'weekly' | 'fortnightly' | 'monthly', anchor: 'YYYY-MM-DD' },
  *              trackPaid?: boolean, lastBackupAt?: ISO string }
+ *   Job adds { payType?: 'hourly' | 'shift' | 'unit' | 'fixed', unitName?, fixedPer?: 'week' | 'fortnight' | 'month' | 'year',
+ *              workDays?: [0-6], overtime?: { after: hours, mult }, defaultStart?, defaultEnd? }
+ *              For each pay type "rate" is the amount per hour, per shift, per unit or per period.
+ *   Shift adds { payType?, per?, units?, status?: 'worked' | 'leave' | 'sick' | 'unpaid', paymentId? }
+ *              (saved from the job when logged, like the rate; missing = hourly, worked)
+ *   Payment  { id, date, amount, expected, shiftIds: [], jobNames: [], note, createdAt }  money received
  *   Active   { jobId, startedAt: ISO, breaks: [{ start: ISO, end: ISO }], breakSince: ISO | null } | null
  *              (a shift that is being clocked right now)
  *   Snapshot { at: ISO, reason, data }  automatic restore points, kept on this device only
@@ -33,9 +39,9 @@
 
   const KEYS = {
     profiles: 'payrate.jobprofiles.v1', jobs: 'payrate.jobs.v1', holidays: 'payrate.holidays.v1', settings: 'payrate.settings.v1',
-    active: 'payrate.active.v1', snapshots: 'payrate.snapshots.v1'
+    active: 'payrate.active.v1', payments: 'payrate.payments.v1', snapshots: 'payrate.snapshots.v1'
   };
-  const DATA_KEYS = ['profiles', 'jobs', 'holidays', 'settings', 'active'];
+  const DATA_KEYS = ['profiles', 'jobs', 'holidays', 'settings', 'active', 'payments'];
   const DEFAULT_SETTINGS = { currency: '$', lastRate: null, region: 'AU', hiddenHolidays: [] };
   const MAX_SNAPSHOTS = 6;
 
@@ -103,7 +109,7 @@
     function currentData() {
       return {
         jobProfiles: read(KEYS.profiles, []), jobs: read(KEYS.jobs, []), holidays: read(KEYS.holidays, []),
-        settings: read(KEYS.settings, {}), active: read(KEYS.active, null)
+        settings: read(KEYS.settings, {}), active: read(KEYS.active, null), payments: read(KEYS.payments, [])
       };
     }
 
@@ -151,6 +157,10 @@
       async getSettings() { return { ...DEFAULT_SETTINGS, ...read(KEYS.settings, {}) }; },
       async saveSettings(s) { write(KEYS.settings, { ...DEFAULT_SETTINGS, ...s }); },
 
+      async listPayments() { return read(KEYS.payments, []); },
+      async putPayment(p) { return putIn(KEYS.payments, p); },
+      async deletePayment(id) { write(KEYS.payments, read(KEYS.payments, []).filter(p => p.id !== id)); },
+
       async getActive() { return read(KEYS.active, null); },
       async saveActive(a) { if (a) write(KEYS.active, a); else { write(KEYS.active, null); } },
 
@@ -176,13 +186,14 @@
         this.snapshot(mode === 'merge' ? 'Before importing a backup (merge)' : 'Before importing a backup (replace)');
         const incoming = {
           jobProfiles: Array.isArray(data.jobProfiles) ? data.jobProfiles : [], jobs: data.jobs, holidays: data.holidays,
-          settings: data.settings || {}
+          settings: data.settings || {}, payments: Array.isArray(data.payments) ? data.payments : []
         };
         if (mode !== 'merge') {
           write(KEYS.profiles, incoming.jobProfiles);
           write(KEYS.jobs, incoming.jobs);
           write(KEYS.holidays, incoming.holidays);
           write(KEYS.settings, { ...DEFAULT_SETTINGS, ...incoming.settings });
+          write(KEYS.payments, incoming.payments);
           return { added: incoming.jobs.length };
         }
         const cur = currentData();
@@ -208,9 +219,12 @@
         for (const h of incoming.holidays) {
           if (!holidays.some(x => x.id === h.id || (x.date === h.date && !!x.yearly === !!h.yearly))) holidays.push(h);
         }
+        const payments = [...cur.payments];
+        for (const pm of incoming.payments) if (!payments.some(x => x.id === pm.id)) payments.push(pm);
         write(KEYS.profiles, profiles);
         write(KEYS.jobs, shifts);
         write(KEYS.holidays, holidays);
+        write(KEYS.payments, payments);
         return { added };
       },
 
@@ -220,6 +234,7 @@
         write(KEYS.jobs, []);
         write(KEYS.holidays, []);
         write(KEYS.active, null);
+        write(KEYS.payments, []);
         write(KEYS.settings, { ...DEFAULT_SETTINGS });
       },
 
@@ -253,6 +268,7 @@
         write(KEYS.holidays, data.holidays || []);
         write(KEYS.settings, { ...DEFAULT_SETTINGS, ...(data.settings || {}) });
         write(KEYS.active, data.active || null);
+        write(KEYS.payments, data.payments || []);
       },
       // Takes the daily restore point if the last one is more than a day old.
       dailySnapshot() {
