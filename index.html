@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com https://www.googleapis.com https://accounts.google.com/gsi/ https://oauth2.googleapis.com https://api.polar.sh https://sandbox-api.polar.sh; frame-src https://accounts.google.com/gsi/; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; worker-src 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ShiftNote">
 <title>ShiftNote · Shift log and pay tracker</title>
@@ -11,6 +13,11 @@
 <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <meta name="format-detection" content="telephone=no">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ShiftNote · Shift log and pay tracker">
+<meta property="og:description" content="Log shifts and see exactly what you've earned: penalty rates, public holidays, overtime. Offline, private, no subscription.">
+<meta property="og:image" content="https://kisha1206.github.io/ShiftNote/icons/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -79,26 +86,15 @@
   <div class="app-toast" id="toast" role="status" aria-live="polite" hidden></div>
 </div>
 <!--APP-END-->
+<script src="config.js"></script>
+<script src="boot.js"></script>
+<script src="licence.js"></script>
 <script src="storage.js"></script>
 <script src="holidays-au.js"></script>
 <script src="sync-config.js"></script>
 <script src="sync.js"></script>
 <script src="app.js"></script>
 <script src="install.js"></script>
-<script>
-  // Offline support. When a new version is published, the app reloads into it once.
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    const hadController = !!navigator.serviceWorker.controller;
-    let reloaded = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadController && !reloaded) { reloaded = true; location.reload(); }
-    });
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').then(reg => {
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
-      }).catch(() => {});
-    });
-  }
-</script>
+
 </body>
 </html>

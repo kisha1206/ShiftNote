@@ -5,10 +5,10 @@
   --surface-2: #F7F7F5;
   --hover: rgba(55, 53, 47, .06);
   --ink: #37352F;
-  --muted: rgba(55, 53, 47, .65);
+  --muted: rgba(55, 53, 47, .74);
   --faint: rgba(55, 53, 47, .45);
   --line: rgba(55, 53, 47, .12);
-  --accent: #2383E2;
+  --accent: #1D71C6;
   --accent-ink: #FFFFFF;
   --accent-soft: #E7F3F8;
   --accent-text: #1F6FB8;
@@ -36,7 +36,7 @@
   :root:not([data-theme="light"]) {
     --bg: #191919; --surface: #191919; --surface-2: #202020; --hover: rgba(255, 255, 255, .055);
     --ink: rgba(255, 255, 255, .86); --muted: rgba(255, 255, 255, .55); --faint: rgba(255, 255, 255, .38); --line: rgba(255, 255, 255, .1);
-    --accent: #2383E2; --accent-ink: #FFFFFF; --accent-soft: #1F2D3A; --accent-text: #5AA9F0;
+    --accent: #1D71C6; --accent-ink: #FFFFFF; --accent-soft: #1F2D3A; --accent-text: #5AA9F0;
     --holiday: #CA9849; --holiday-soft: #3A3021; --holiday-text: #E3B866;
     --green-soft: #242B26; --green-text: #6EB089;
     --danger: #E66C67; --danger-soft: #3B2526;
@@ -47,7 +47,7 @@
 :root[data-theme="dark"] {
   --bg: #191919; --surface: #191919; --surface-2: #202020; --hover: rgba(255, 255, 255, .055);
   --ink: rgba(255, 255, 255, .86); --muted: rgba(255, 255, 255, .55); --faint: rgba(255, 255, 255, .38); --line: rgba(255, 255, 255, .1);
-  --accent: #2383E2; --accent-ink: #FFFFFF; --accent-soft: #1F2D3A; --accent-text: #5AA9F0;
+  --accent: #1D71C6; --accent-ink: #FFFFFF; --accent-soft: #1F2D3A; --accent-text: #5AA9F0;
   --holiday: #CA9849; --holiday-soft: #3A3021; --holiday-text: #E3B866;
   --green-soft: #242B26; --green-text: #6EB089;
   --danger: #E66C67; --danger-soft: #3B2526;
@@ -992,3 +992,34 @@ b.pos, .pos { color: var(--green-text); }
 #sync-paste-form input { min-width: 0; }
 #sync-code { border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); padding: 8px 10px; font-size: 1rem; color: var(--ink); }
 #sync-code:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); outline: none; }
+
+/* ShiftNote Pro */
+.pro-box { border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--surface-2); }
+.pro-price { display: flex; flex-direction: column; gap: 2px; }
+.pro-price b { font-size: 1.5rem; }
+.pro-price span { color: var(--muted); font-size: .8125rem; }
+.pro-list { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: 4px; font-size: .875rem; }
+#pro-key { border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); padding: 8px 10px; font-size: 1rem; color: var(--ink); min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+#pro-key:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); outline: none; }
+#help-card a:not(.btn) { color: var(--accent-text); }
+
+/* Printable timesheet (Print or save as PDF) */
+#print-root { display: none; }
+@media print {
+  @page { margin: 14mm; }
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body.printing > *:not(#print-root) { display: none !important; }
+  body.printing #print-root { display: block; color: #000; font: 10.5pt/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #print-root h1 { font-size: 18pt; margin: 0 0 2pt; }
+  #print-root .meta { margin: 0 0 8pt; color: #333; }
+  #print-root table { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; }
+  #print-root th, #print-root td { border-bottom: 0.5pt solid #bbb; padding: 4pt 5pt; text-align: left; vertical-align: top; }
+  #print-root th { font-size: 9pt; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1pt solid #000; }
+  #print-root tfoot td { font-weight: 700; border-top: 1pt solid #000; border-bottom: 0; }
+  #print-root .n { text-align: right; white-space: nowrap; }
+  #print-root .notes { font-size: 9pt; color: #333; max-width: 45mm; }
+  #print-root tr { break-inside: avoid; }
+  #print-root .sign { display: flex; gap: 12mm; margin-top: 16mm; }
+  #print-root .sign div { flex: 1; border-top: 0.75pt solid #000; padding-top: 3pt; font-size: 9pt; }
+  #print-root .foot { margin-top: 10mm; font-size: 8.5pt; color: #555; }
+}

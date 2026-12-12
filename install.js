@@ -59,7 +59,7 @@
       <div class="install-backdrop" data-install="close"></div>
       <div class="install-card" role="dialog" aria-modal="true" aria-labelledby="install-title">
         <div class="install-head">
-          <img src="icons/icon-192.png" alt="" width="56" height="56" onerror="this.style.display='none'">
+          <img src="icons/icon-192.png" alt="" width="56" height="56">
           <div>
             <h2 id="install-title">Install ShiftNote</h2>
             <p>Add it to your home screen. It opens like an app and works with no internet.</p>

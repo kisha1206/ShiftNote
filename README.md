@@ -2,6 +2,8 @@
 
 Formerly "Payrate". Plain HTML, CSS and JavaScript. No build step, no login, no network calls for data.
 
+**Selling it:** see [docs/LAUNCH.md](docs/LAUNCH.md) (name, legal pages, Polar payments, custom domain, stores) and the research behind it in [docs/market-research.md](docs/market-research.md).
+
 ## Run it
 Serve this folder over HTTP(S) so the service worker can install, for example:
 
@@ -77,6 +79,22 @@ Google Drive:
 
 After editing `sync-config.js`, bump `VERSION` in sw.js so installed apps pick up the change.
 
+## ShiftNote Pro (free and paid features)
+Selling is off until `pro.checkoutUrl` is set in `config.js`; until then everything is free. When it is on:
+- **Free**: unlimited shifts and history, 1 job (any pay type), penalty rates and public holidays, overtime, clock in/out, CSV timesheet, backup file, restore points.
+- **Pro** (one-time, licence key from Polar, up to 3 devices): more jobs, payments received, tax and super estimates, printable/PDF timesheets, automatic cloud backup.
+- Data is never locked behind Pro, and the backup file is never paywalled. Founding users (data saved before `launchDate`) get Pro free.
+- The licence is checked with Polar's public licence API (no server needed), about once a week when online. Offline it stays as it was; only a definite "revoked/refunded" answer turns it off. Stored in `payrate.licence.v1`, never in backups.
+
+## Tests
+`npm test` runs every suite in `tests/` in a real browser (Playwright, installed with `npm install`). They also run on every pull request through GitHub Actions.
+- legacy-data: data saved by the first version loads unchanged and pays the same, shift by shift.
+- app, pay-types: the main screens and every kind of pay.
+- storage-full: storage that refuses writes never damages saved data.
+- backup-sync: Dropbox, Google Drive and folder backup (the cloud APIs are mocked).
+- pro: free limits, licence activation, refunds, offline, founding users (Polar is mocked).
+- move: handing data over to a new web address.
+
 ## Files
 - index.html: app shell
 - styles.css: look and feel, light and dark
@@ -84,6 +102,10 @@ After editing `sync-config.js`, bump `VERSION` in sw.js so installed apps pick u
 - storage.js: the only place data is read or written (localStorage today), plus restore points and import/merge
 - sync.js: automatic backup to Dropbox, Google Drive or a folder; sync-config.js: the Dropbox app key and Google client ID
 - holidays-au.js: Australian public holidays worked out by rule for any year, national or per state/territory
+- config.js: product settings (version, support email, Pro and Polar, moving address). boot.js: error log for support, service worker updates.
+- licence.js: ShiftNote Pro licences (Polar)
+- welcome.html, welcome.js, site.css: the website (landing page with pricing). privacy.html, terms.html: privacy policy, terms and refunds. 404.html: missing pages.
+- docs/: launch guide and market research. tests/: browser tests.
 - sw.js: offline cache. Bump VERSION in sw.js after changing any file.
 - manifest.webmanifest, icons/, screenshots/: install info
 
