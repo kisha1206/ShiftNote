@@ -1,0 +1,12 @@
+{
+  "name": "tallyshift",
+  "private": true,
+  "description": "Tallyshift: shift log and pay tracker (installable web app). No build step: the files in this folder are the app.",
+  "scripts": {
+    "test": "node tests/run.js",
+    "serve": "python3 -m http.server 8080"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  }
+}

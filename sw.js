@@ -1,9 +1,9 @@
-// Offline cache for ShiftNote (formerly Payrate). Bump VERSION whenever app files change.
-const VERSION = 'shiftnote-v16';
+// Offline cache for Tallyshift (formerly ShiftNote and Payrate). Bump VERSION whenever app files change.
+const VERSION = 'tallyshift-v19';
 const SHELL = [
-  './', './index.html', './vendor/bootstrap.min.css',
+  './', './index.html', './vendor/bootstrap.min.css', './config.js', './boot.js', './licence.js',
   './styles.css', './storage.js', './holidays-au.js', './sync-config.js', './sync.js', './app.js', './install.js', './manifest.webmanifest',
-  './icons/icon.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'
+  './site.css', './privacy.html', './terms.html', './icons/icon.svg', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'
 ];
 
 self.addEventListener('install', e => {

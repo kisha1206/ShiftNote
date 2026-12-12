@@ -1,5 +1,5 @@
 /*
- * Automatic backup for ShiftNote: keeps a copy of the backup file in the user's own storage.
+ * Automatic backup for Tallyshift: keeps a copy of the backup file in the user's own storage.
  *
  *   dropbox  Dropbox, signed in with OAuth (PKCE, no server needed). Stays connected.
  *   gdrive   Google Drive, signed in with Google. Google's sign-in from a web page lasts
@@ -7,8 +7,9 @@
  *   folder   A folder on this computer (Chrome and Edge), for example one that the
  *            Google Drive, OneDrive, iCloud or Dropbox app keeps in sync.
  *
- * What is written: "shiftnote-backup.json" (always the latest) and, once a day,
- * "shiftnote-backup-YYYY-MM-DD.json" so earlier days can be brought back.
+ * What is written: "tallyshift-backup.json" (always the latest) and, once a day,
+ * "tallyshift-backup-YYYY-MM-DD.json" so earlier days can be brought back. Reading falls
+ * back to "shiftnote-backup.json", the file written before the app was renamed.
  * The file is the same as Export backup, so Import backup reads it on any device.
  *
  * Safety: nothing is uploaded while this device has no data, so a new or reset phone
@@ -22,14 +23,15 @@
 
   const KEY = 'payrate.sync.v1';
   const PKCE_KEY = 'payrate.sync.pkce';
-  const FILE = 'shiftnote-backup.json';
-  const cfg = window.ShiftNoteSyncConfig || {};
+  const FILE = 'tallyshift-backup.json';
+  const LEGACY_FILE = 'shiftnote-backup.json'; // the name used before the app became Tallyshift
+  const cfg = window.TallyshiftSyncConfig || {};
   const listeners = new Set();
   const Store = () => window.PayStore;
 
   const pad = n => String(n).padStart(2, '0');
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-  const datedName = () => `shiftnote-backup-${today()}.json`;
+  const datedName = () => `tallyshift-backup-${today()}.json`;
 
   /* ---------- Saved sync state ---------- */
 
@@ -194,7 +196,7 @@
         if (res.status !== 404) throw new Error('Google Drive could not save the backup. It will be tried again.');
         delete st.gdrive.files[name];
       }
-      const boundary = 'shiftnote' + Math.random().toString(36).slice(2);
+      const boundary = 'tallyshift' + Math.random().toString(36).slice(2);
       const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, mimeType: 'application/json' })}\r\n` +
         `--${boundary}\r\nContent-Type: application/json\r\n\r\n${text}\r\n--${boundary}--`;
       const res = await http('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
@@ -222,7 +224,7 @@
   // Folder handles can't go in localStorage, so they live in a tiny IndexedDB store.
   function idb(mode, fn) {
     return new Promise((resolve, reject) => {
-      const open = indexedDB.open('shiftnote-sync', 1);
+      const open = indexedDB.open('shiftnote-sync', 1) // name kept from ShiftNote so the chosen folder is remembered;
       open.onupgradeneeded = () => open.result.createObjectStore('handles');
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
@@ -263,7 +265,7 @@
       // Keep the last 30 daily copies in the folder.
       if (name !== FILE) {
         const old = [];
-        for await (const [n] of h.entries()) if (/^shiftnote-backup-\d{4}-\d{2}-\d{2}\.json$/.test(n)) old.push(n);
+        for await (const [n] of h.entries()) if (/^tallyshift-backup-\d{4}-\d{2}-\d{2}\.json$/.test(n)) old.push(n);
         old.sort();
         for (const n of old.slice(0, Math.max(0, old.length - 30))) { try { await h.removeEntry(n); } catch (e) { /* ignore */ } }
       }
@@ -326,10 +328,15 @@
     return status();
   }
 
+  // Reads the latest backup, or the one saved under the app's old name if there is no new one yet.
+  async function downloadLatest(p, interactive) {
+    return (await p.download(FILE, interactive)) || (await p.download(LEGACY_FILE, interactive));
+  }
+
   // After connecting: if the storage already has a backup, don't overwrite it until the user decides.
   async function afterConnect() {
     let remote = null;
-    try { const text = await current().download(FILE, true); remote = text ? JSON.parse(text) : null; } catch (e) { remote = null; }
+    try { const text = await downloadLatest(current(), true); remote = text ? JSON.parse(text) : null; } catch (e) { remote = null; }
     if (remote && Array.isArray(remote.jobs) && Array.isArray(remote.holidays) && (remote.jobs.length || (remote.jobProfiles || []).length)) { st.hold = true; save(); return { existing: remote }; }
     st.dirty = true; save();
     await run(true);
@@ -384,7 +391,7 @@
     async download(interactive) {
       const p = current();
       if (!p) return null;
-      const text = await p.download(FILE, interactive);
+      const text = await downloadLatest(p, interactive);
       return text ? JSON.parse(text) : null;
     },
     now: () => { st.dirty = true; return run(true); },
@@ -405,5 +412,5 @@
   window.addEventListener('pagehide', () => api.flush());
   if (st.provider && (st.dirty || !st.lastSyncAt || Date.now() - Date.parse(st.lastSyncAt) > 864e5)) setTimeout(() => api.flush(), 2500);
 
-  window.ShiftNoteSync = api;
+  window.TallyshiftSync = api;
 })();

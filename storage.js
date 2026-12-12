@@ -1,5 +1,5 @@
 /*
- * Storage layer for ShiftNote (formerly Payrate).
+ * Storage layer for Tallyshift (formerly ShiftNote, and before that Payrate).
  *
  * Every screen talks to window.PayStore only, never to localStorage directly.
  * To move to an online database later, write another object with the same
@@ -171,13 +171,13 @@
       async saveActive(a) { if (a) write(KEYS.active, a); else { write(KEYS.active, null); } },
 
       async exportAll() {
-        return { app: 'payrate', appName: 'ShiftNote', version: 2, exportedAt: new Date().toISOString(), ...currentData() };
+        return { app: 'payrate', appName: 'Tallyshift', version: 2, exportedAt: new Date().toISOString(), ...currentData() };
       },
 
       // Checks a backup file and says what is in it, without changing anything.
       inspect(data) {
         if (!data || typeof data !== 'object' || !Array.isArray(data.jobs) || !Array.isArray(data.holidays)) {
-          throw new Error('This file is not a ShiftNote or Payrate backup.');
+          throw new Error('This file is not a Tallyshift backup (or a ShiftNote or Payrate one).');
         }
         return {
           shifts: data.jobs.length, jobs: Array.isArray(data.jobProfiles) ? data.jobProfiles.length : 0,
