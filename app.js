@@ -501,6 +501,11 @@
   // Warnings that protect the user's data.
   function noticesHTML(all) {
     let out = moveNoticeHTML();
+    // One-time note for people who started using the app while it was called ShiftNote.
+    if (state.settings.renameSeen === false) {
+      out += `<div class="notice"><div><b>ShiftNote is now Tallyshift</b><span>Same app, new name. Your shifts, jobs and settings are all here, and there's nothing you need to do.</span></div>
+        <button class="btn small" data-action="rename-seen">Got it</button></div>`;
+    }
     if (!state.storageOk) {
       out += `<div class="notice danger-notice" role="alert"><div><b>Changes are not being saved on this device.</b>
         <span>The browser's storage is full or blocked. Export a backup now so nothing is lost.</span></div>
@@ -869,7 +874,7 @@
         <label class="notes-wrap" for="pm-note"><span class="prop-k">${PROP_ICON.notes}Note</span>
           <textarea id="pm-note" rows="2" maxlength="500" placeholder="e.g. Payslip #42, paid into savings"></textarea></label>
         <p class="muted small-text" style="margin:0" id="pm-diff"></p>
-        <p class="muted small-text" style="margin:0">Enter the amount that actually arrived (before or after tax, whichever you compare against). ShiftNote shows any difference so you can follow up an underpayment.</p>
+        <p class="muted small-text" style="margin:0">Enter the amount that actually arrived (before or after tax, whichever you compare against). Tallyshift shows any difference so you can follow up an underpayment.</p>
         <div class="error" id="pm-error" hidden></div>
         <button type="submit" class="btn primary block">Mark ${todo.length} as paid</button>
       </form>`;
@@ -1010,7 +1015,7 @@
       <tfoot><tr><td colspan="4">Total · ${t.count} shift${t.count === 1 ? '' : 's'}</td><td class="n">${fmtHours(t.mins)}</td><td></td><td class="n">${esc(money(t.total))}</td><td>${t.tips > 0 ? 'Includes ' + esc(money(t.tips)) + ' tips and allowances' : ''}</td></tr></tfoot></table>
       ${t.extra > 0.004 ? `<p class="meta">Penalty rates and public holidays added ${esc(money(t.extra))}. Hours total ${n2(t.mins / 60)}.</p>` : `<p class="meta">Hours total ${n2(t.mins / 60)}.</p>`}
       <div class="sign"><div>Employee signature</div><div>Supervisor signature</div><div>Date</div></div>
-      <p class="foot">Made with ShiftNote on ${esc(new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }))}. Pay is before tax.</p>`;
+      <p class="foot">Made with Tallyshift on ${esc(new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }))}. Pay is before tax.</p>`;
     document.body.classList.add('printing');
     const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
@@ -1019,7 +1024,7 @@
 
   async function exportBackup() {
     const data = await Store.exportAll();
-    const ok = await saveFile(`shiftnote-backup-${todayKey()}.json`, JSON.stringify(data, null, 2), 'application/json');
+    const ok = await saveFile(`tallyshift-backup-${todayKey()}.json`, JSON.stringify(data, null, 2), 'application/json');
     if (!ok) return;
     state.settings.lastBackupAt = new Date().toISOString();
     await Store.saveSettings(state.settings);
@@ -1172,15 +1177,15 @@
         </div>
       </div>
       ${helpHTML()}
-      <p class="muted small-text app-version">ShiftNote ${esc(CONFIG.version || '')} · works offline · ${Sync && Sync.status().provider ? 'a copy of your data is backed up to ' + esc(Sync.status().label) : 'your data never leaves this device unless you export it or turn on automatic backup'}</p>`;
+      <p class="muted small-text app-version">Tallyshift ${esc(CONFIG.version || '')} (formerly ShiftNote) · works offline · ${Sync && Sync.status().provider ? 'a copy of your data is backed up to ' + esc(Sync.status().label) : 'your data never leaves this device unless you export it or turn on automatic backup'}</p>`;
     if (Sync) Sync.prepare();
   }
 
-  /* ---------- ShiftNote Pro (licence.js) ---------- */
+  /* ---------- Tallyshift Pro (licence.js) ---------- */
 
-  const CONFIG = window.ShiftNoteConfig || {};
+  const CONFIG = window.TallyshiftConfig || {};
 
-  const Pro = window.ShiftNotePro || null;
+  const Pro = window.TallyshiftPro || null;
 
   // Opens the Pro sheet when a feature needs Pro. Returns true when the action should stop.
   function needPro(feature) {
@@ -1203,14 +1208,14 @@
       <div class="grabber"></div>
       <div class="sheet-head">
         <button type="button" class="text-btn" data-action="close-sheet">Close</button>
-        <span id="sheet-title">ShiftNote Pro</span><span></span>
+        <span id="sheet-title">Tallyshift Pro</span><span></span>
       </div>
       <div class="stack">
-        ${why ? `<p class="small-text" style="margin:0"><b>${esc(why)}</b> is part of ShiftNote Pro.</p>` : ''}
+        ${why ? `<p class="small-text" style="margin:0"><b>${esc(why)}</b> is part of Tallyshift Pro.</p>` : ''}
         <div class="pro-box">
           <div class="pro-price"><b>${esc(s.price || 'Pro')}</b><span>one payment · no subscription · up to ${esc(String(Pro.config.devices))} devices</span></div>
           ${proFeatureList()}
-          <a class="btn primary block" href="${esc(Pro.buyUrl())}" target="_blank" rel="noopener" data-action="pro-buy">Buy ShiftNote Pro</a>
+          <a class="btn primary block" href="${esc(Pro.buyUrl())}" target="_blank" rel="noopener" data-action="pro-buy">Buy Tallyshift Pro</a>
         </div>
         <p class="muted small-text" style="margin:0">Logging shifts, pay rates, penalty rates, holidays, history and backups stay free, with no limit on shifts. Your data always stays yours, Pro or not.</p>
         <form id="pro-key-form" class="stack" style="gap:8px">
@@ -1229,7 +1234,7 @@
     if (!Pro || !Pro.status().selling) return '';
     const s = Pro.status();
     let body;
-    if (s.founder && !s.key) body = `<p class="small-text" style="margin:0"><b>Founding user: all Pro features are yours, free.</b> Thank you for using ShiftNote from the start.</p>`;
+    if (s.founder && !s.key) body = `<p class="small-text" style="margin:0"><b>Founding user: all Pro features are yours, free.</b> Thank you for using Tallyshift from the start.</p>`;
     else if (s.pro) {
       body = `<p class="small-text" style="margin:0"><b>Pro is active on this device.</b>${s.email ? ` Bought by ${esc(s.email)}.` : ''} Key ${esc(s.key)}.</p>
         <div class="line wrap">
@@ -1240,9 +1245,9 @@
     } else {
       body = `${s.problem ? `<div class="notice danger-notice"><div><b>Pro is off</b><span>${esc(s.problem)}</span></div></div>` : ''}
         <p class="small-text" style="margin:0">Unlock more jobs, automatic backup, timesheet export, payments tracking and take-home estimates${s.price ? ` for ${esc(s.price)}, once` : ''}.</p>
-        <div class="line wrap"><button class="btn small primary" data-action="pro-open">See ShiftNote Pro</button><button class="btn small" data-action="pro-open-key">Enter licence key</button></div>`;
+        <div class="line wrap"><button class="btn small primary" data-action="pro-open">See Tallyshift Pro</button><button class="btn small" data-action="pro-open-key">Enter licence key</button></div>`;
     }
-    return `<div class="col-12"><div class="card stack" id="pro-card"><h2>ShiftNote Pro</h2>${body}</div></div>`;
+    return `<div class="col-12"><div class="card stack" id="pro-card"><h2>Tallyshift Pro</h2>${body}</div></div>`;
   }
 
   if (Pro) Pro.onChange(() => { if (state.tab === 'settings' && !form && !jobSheet && !paySheet) render(); });
@@ -1252,7 +1257,7 @@
     btn.disabled = true; err.hidden = true;
     try {
       await Pro.activate($('#pro-key').value);
-      closeForm(); render(); toast('ShiftNote Pro is active. Thank you!');
+      closeForm(); render(); toast('Tallyshift Pro is active. Thank you!');
     } catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; }
   }
 
@@ -1266,10 +1271,10 @@
   function moveNoticeHTML() {
     if (!MOVED_TO) return '';
     if (state.settings.movedAt) {
-      return `<div class="notice"><div><b>Your data was copied to ${esc(MOVED_TO.host)}</b><span>On ${esc(fmtWhen(state.settings.movedAt))}. Use ShiftNote there from now on: changes made here won't show there.</span></div>
+      return `<div class="notice"><div><b>Your data was copied to ${esc(MOVED_TO.host)}</b><span>On ${esc(fmtWhen(state.settings.movedAt))}. Use Tallyshift there from now on: changes made here won't show there.</span></div>
         <div class="line"><a class="btn small primary" href="${esc(MOVED_TO.href)}" target="_blank" rel="noopener">Open the new app</a><button class="btn small" data-action="move-data">Copy again</button></div></div>`;
     }
-    return `<div class="notice"><div><b>ShiftNote has a new home: ${esc(MOVED_TO.host)}</b><span>Copy your shifts, jobs and settings there in one tap. Nothing is removed from here.</span></div>
+    return `<div class="notice"><div><b>Tallyshift has a new home: ${esc(MOVED_TO.host)}</b><span>Copy your shifts, jobs and settings there in one tap. Nothing is removed from here.</span></div>
       <button class="btn small primary" data-action="move-data">Move my data</button></div>`;
   }
 
@@ -1284,8 +1289,8 @@
     };
     async function onMsg(e) {
       if (e.origin !== MOVED_TO.origin || !e.data || typeof e.data !== 'object') return;
-      if (e.data.type === 'shiftnote-move-ready' && !sent) { sent = true; e.source.postMessage({ type: 'shiftnote-move-data', data }, MOVED_TO.origin); }
-      if (e.data.type === 'shiftnote-move-done') {
+      if (e.data.type === 'tallyshift-move-ready' && !sent) { sent = true; e.source.postMessage({ type: 'tallyshift-move-data', data }, MOVED_TO.origin); }
+      if (e.data.type === 'tallyshift-move-done') {
         done(true);
         state.settings.movedAt = new Date().toISOString(); await Store.saveSettings(state.settings);
         render(); toast(`Your data is at ${MOVED_TO.host}. Choose how to add it there.`);
@@ -1304,13 +1309,13 @@
     try { const u = new URL(location.href); u.searchParams.delete('move-from'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) { /* ignore */ }
     if (!window.opener || !(CONFIG.acceptMovesFrom || []).includes(from)) return;
     window.addEventListener('message', e => {
-      if (e.origin !== from || !e.data || e.data.type !== 'shiftnote-move-data') return;
+      if (e.origin !== from || !e.data || e.data.type !== 'tallyshift-move-data') return;
       let info;
       try { info = Store.inspect(e.data.data); } catch (err) { toast(err.message); return; }
-      try { e.source.postMessage({ type: 'shiftnote-move-done' }, from); } catch (err) { /* old window closed */ }
+      try { e.source.postMessage({ type: 'tallyshift-move-done' }, from); } catch (err) { /* old window closed */ }
       openImportSheet(e.data.data, info, { movedFrom: new URL(from).host });
     });
-    window.opener.postMessage({ type: 'shiftnote-move-ready' }, from);
+    window.opener.postMessage({ type: 'tallyshift-move-ready' }, from);
   }
 
   const firstSavedAt = () => [...state.jobs, ...state.profiles].map(x => x.createdAt).filter(Boolean).sort()[0] || (state.jobs.length ? '1970-01-01' : null);
@@ -1319,11 +1324,11 @@
 
   // What support needs to help, without any of the person's shifts, jobs or pay.
   function diagnostics() {
-    const errs = window.ShiftNoteErrors ? window.ShiftNoteErrors.list() : [];
+    const errs = window.TallyshiftErrors ? window.TallyshiftErrors.list() : [];
     const sync = Sync ? Sync.status() : {};
     const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     return [
-      `ShiftNote ${CONFIG.version || '?'}`,
+      `Tallyshift ${CONFIG.version || '?'}`,
       `Device: ${navigator.userAgent}`,
       `Opened as: ${standalone ? 'installed app' : 'browser tab'} · Screen ${window.innerWidth}×${window.innerHeight}`,
       `Data: ${state.jobs.length} shifts, ${state.profiles.length} jobs, ${state.payments.length} payments · saving ${state.storageOk ? 'OK' : 'FAILING'} · kept by browser: ${state.persisted === true ? 'yes' : 'no'}`,
@@ -1335,9 +1340,9 @@
   }
 
   function helpHTML() {
-    const errs = window.ShiftNoteErrors ? window.ShiftNoteErrors.list().length : 0;
+    const errs = window.TallyshiftErrors ? window.TallyshiftErrors.list().length : 0;
     const mail = CONFIG.supportEmail
-      ? `mailto:${encodeURIComponent(CONFIG.supportEmail)}?subject=${encodeURIComponent('ShiftNote help')}&body=${encodeURIComponent('Hi, \n\n(Describe what happened here)\n\n---\n' + diagnostics())}`
+      ? `mailto:${encodeURIComponent(CONFIG.supportEmail)}?subject=${encodeURIComponent('Tallyshift help')}&body=${encodeURIComponent('Hi, \n\n(Describe what happened here)\n\n---\n' + diagnostics())}`
       : '';
     return `<h2 class="section-title">Help and support</h2>
       <div class="card stack" id="help-card">
@@ -1348,7 +1353,7 @@
           ${errs ? `<button class="btn small" data-action="clear-errors">Clear error list (${errs})</button>` : ''}
         </div>
         <p class="small-text" style="margin:0">
-          <a href="welcome.html" target="_blank" rel="noopener">About ShiftNote</a> ·
+          <a href="welcome.html" target="_blank" rel="noopener">About Tallyshift</a> ·
           <a href="privacy.html" target="_blank" rel="noopener">Privacy</a> ·
           <a href="terms.html" target="_blank" rel="noopener">Terms</a>
           ${CONFIG.website ? ` · <a href="${esc(CONFIG.website)}" target="_blank" rel="noopener">Website</a>` : ''}
@@ -1358,7 +1363,7 @@
 
   /* ---------- Automatic backup (sync.js) ---------- */
 
-  const Sync = window.ShiftNoteSync || null;
+  const Sync = window.TallyshiftSync || null;
   const SYNC_KINDS = [
     ['dropbox', 'Dropbox', 'Backs up after every change, on any device. Stays connected.'],
     ['gdrive', 'Google Drive', 'Backs up after every change. Google asks you to tap once more after about an hour.'],
@@ -1384,14 +1389,14 @@
       }
       return head + `<p class="muted small-text" style="margin:0">Keep a copy of your backup file in your own storage, updated after every change. If this phone is lost or reset, install the app again, connect the same storage and your shifts come back.</p>
         <div class="sync-options">${kinds.map(([k, name, note]) => `<button class="sync-option" data-action="sync-connect" data-kind="${k}"><b>${esc(name)}</b><small>${esc(note)}</small></button>`).join('')}</div>
-        <p class="muted small-text" style="margin:0">Only ShiftNote's own backup file is read or written. Nothing else in your storage is touched.</p>`;
+        <p class="muted small-text" style="margin:0">Only Tallyshift's own backup file is read or written. Nothing else in your storage is touched.</p>`;
     }
     let line;
     if (s.hold) line = `<div class="notice"><div><b>A backup is already in ${esc(s.label)}</b><span>Choose whether to bring it into this device or replace it. Backing up waits until you choose.</span></div><button class="btn small primary" data-action="sync-choose">Choose</button></div>`;
     else if (s.busy) line = '<p class="small-text" style="margin:0">Backing up…</p>';
     else if (s.error) line = `<div class="notice${s.needsAction ? '' : ' quiet'}"><div><b>${s.needsAction ? 'Backup is paused' : 'The last backup did not go through'}</b><span>${esc(s.error)}</span></div><button class="btn small primary" data-action="sync-now">Back up now</button></div>`;
     else line = `<p class="small-text" style="margin:0"><b>Last backed up:</b> ${s.lastSyncAt ? esc(fmtWhen(s.lastSyncAt)) : 'not yet'}${s.pending ? ' · changes waiting' : ''}</p>`;
-    return head + `<p class="small-text" style="margin:0">Backing up to <b>${esc(s.label)}</b> after every change, as <code>shiftnote-backup.json</code>, plus one copy per day.</p>
+    return head + `<p class="small-text" style="margin:0">Backing up to <b>${esc(s.label)}</b> after every change, as <code>tallyshift-backup.json</code>, plus one copy per day.</p>
       ${line}
       <div class="line wrap">
         ${s.hold ? '' : '<button class="btn small primary" data-action="sync-now">Back up now</button>'}
@@ -1437,8 +1442,8 @@
         <span id="sheet-title">${moved ? 'Moving your data' : where ? 'Backup found' : 'Import backup'}</span><span></span>
       </div>
       <div class="stack">
-        ${moved ? `<p class="small-text" style="margin:0">These are your shifts from ShiftNote at ${esc(moved)}. Add them to this app to carry on here.</p>` : ''}
-        ${where ? `<p class="small-text" style="margin:0">There is already a ShiftNote backup in ${esc(where)}. Automatic backup starts once you choose what to do with it.</p>` : ''}
+        ${moved ? `<p class="small-text" style="margin:0">These are your shifts from Tallyshift at ${esc(moved)}. Add them to this app to carry on here.</p>` : ''}
+        ${where ? `<p class="small-text" style="margin:0">There is already a Tallyshift backup in ${esc(where)}. Automatic backup starts once you choose what to do with it.</p>` : ''}
         <div class="day-jobs"><span class="eyebrow">${where ? 'In the backup' : 'In this file'}</span>
           <div><span>Shifts</span><span>${info.shifts}</span></div>
           <div><span>Jobs</span><span>${info.jobs}</span></div>
@@ -2315,6 +2320,7 @@
         state.histMode = 'search'; Object.assign(state.search, { mode: 'range', from: t, to: last, text: '', job: state.jobFilter || '' });
         setTab('history'); break;
       }
+      case 'rename-seen': state.settings.renameSeen = true; await Store.saveSettings(state.settings); render(); break;
       case 'backup-later': state.settings.backupNudge = todayKey(); await Store.saveSettings(state.settings); render(); break;
       case 'del-holiday': await Store.deleteHoliday(el.dataset.id); await reload(); render(); toast('Holiday removed'); break;
       case 'load-sample': await loadSample(); break;
@@ -2336,7 +2342,7 @@
         const r = a === 'export-csv' ? searchResults() : null;
         const shifts = r ? r.shifts : [...state.jobs].sort((x, y) => x.date.localeCompare(y.date) || x.start.localeCompare(y.start));
         if (!shifts.length) break;
-        const name = r ? `shiftnote-timesheet-${r.from}${r.to !== r.from ? '_to_' + r.to : ''}.csv` : `shiftnote-all-shifts-${todayKey()}.csv`;
+        const name = r ? `tallyshift-timesheet-${r.from}${r.to !== r.from ? '_to_' + r.to : ''}.csv` : `tallyshift-all-shifts-${todayKey()}.csv`;
         if (await saveFile(name, csvFor(shifts), 'text/csv')) toast(`Exported ${shifts.length} shift${shifts.length === 1 ? '' : 's'}`);
         break;
       }
@@ -2379,10 +2385,10 @@
       case 'copy-diagnostics': {
         const text = diagnostics();
         try { await navigator.clipboard.writeText(text); toast('App details copied. Paste them into your message.'); }
-        catch (err) { await saveFile('shiftnote-app-details.txt', text, 'text/plain'); }
+        catch (err) { await saveFile('tallyshift-app-details.txt', text, 'text/plain'); }
         break;
       }
-      case 'clear-errors': if (window.ShiftNoteErrors) window.ShiftNoteErrors.clear(); render(); toast('Error list cleared'); break;
+      case 'clear-errors': if (window.TallyshiftErrors) window.TallyshiftErrors.clear(); render(); toast('Error list cleared'); break;
       case 'import-keep': {
         closeForm();
         if (Sync) { const s = await Sync.release(); toast(s && s.error ? s.error : `Backed up this device's data to ${Sync.status().label}`); }
@@ -2508,7 +2514,7 @@
         const data = JSON.parse(await e.target.files[0].text());
         openImportSheet(data, Store.inspect(data));
       } catch (err) {
-        toast(err.message && err.message.includes('backup') ? err.message : 'That file could not be read as a ShiftNote backup.');
+        toast(err.message && err.message.includes('backup') ? err.message : 'That file could not be read as a Tallyshift backup.');
       }
       e.target.value = '';
     }
@@ -2627,6 +2633,12 @@
     // (Only once there is something to keep: some browsers ask the user first.)
     state.persisted = state.jobs.length ? await Store.persist() : await Store.persisted();
     if (state.tab === 'settings') render();
+    // The "ShiftNote is now Tallyshift" note is only for people who already had data when it first ran.
+    if (state.settings.renameSeen === undefined) {
+      state.settings.renameSeen = firstSavedAt() ? false : true;
+      await Store.saveSettings(state.settings);
+      if (state.settings.renameSeen === false) render();
+    }
     if (Pro) {
       // Founding users: data saved before Pro launched.
       Pro.grandfather(firstSavedAt());

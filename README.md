@@ -1,6 +1,6 @@
-# ShiftNote: shift log and pay tracker (offline PWA)
+# Tallyshift: shift log and pay tracker (offline PWA)
 
-Formerly "Payrate". Plain HTML, CSS and JavaScript. No build step, no login, no network calls for data.
+Formerly "ShiftNote" and, before that, "Payrate". The storage keys (`payrate.*`) and the repository path (`/ShiftNote/`) keep their old names so nobody loses data or links. Plain HTML, CSS and JavaScript. No build step, no login, no network calls for data.
 
 **Selling it:** see [docs/LAUNCH.md](docs/LAUNCH.md) (name, legal pages, Polar payments, custom domain, stores) and the research behind it in [docs/market-research.md](docs/market-research.md).
 
@@ -54,8 +54,8 @@ Data lives in the browser's localStorage on the device. The app protects it in s
 - **Automatic backup** (below) keeps a copy in the user's own Dropbox, Google Drive or a synced folder.
 
 ## Automatic backup
-Settings → Automatic backup keeps `shiftnote-backup.json` (the same file as Export backup) in the user's own storage and updates it a few seconds after every change, plus one dated copy per day (`shiftnote-backup-YYYY-MM-DD.json`). On a new or reset phone: install the app, connect the same storage, and the app offers to bring the backup in.
-- **Dropbox**: stays connected on every device, including iPhone. The file is in Dropbox → Apps → ShiftNote.
+Settings → Automatic backup keeps `tallyshift-backup.json` (the same file as Export backup) in the user's own storage and updates it a few seconds after every change, plus one dated copy per day (`tallyshift-backup-YYYY-MM-DD.json`). On a new or reset phone: install the app, connect the same storage, and the app offers to bring the backup in.
+- **Dropbox**: stays connected on every device, including iPhone. The file is in Dropbox → Apps → Tallyshift.
 - **Google Drive**: the file is in My Drive. Google only lets a web page stay signed in for about an hour, so after that the app shows "Automatic backup is paused" with a Back up now button.
 - **A folder on this computer** (Chrome and Edge on a computer): choose a folder that the Google Drive, OneDrive, iCloud or Dropbox app syncs. Needs no setup. The browser may ask again for permission after it restarts. Keeps the last 30 daily copies.
 
@@ -65,7 +65,7 @@ Safety: nothing is uploaded while the device has no data, so a new phone can't o
 Dropbox and Google need the app to be registered with them. It's free and gives an ID that goes in `sync-config.js`. Neither is a secret, so it's fine for it to be in the public repository. Leave one empty to hide that option.
 
 Dropbox:
-1. Go to dropbox.com/developers/apps → Create app → Scoped access → **App folder** → name it ShiftNote.
+1. Go to dropbox.com/developers/apps → Create app → Scoped access → **App folder** → name it Tallyshift.
 2. Permissions tab: tick `files.content.write` and `files.content.read`, then Submit.
 3. Settings tab: under OAuth 2 → Redirect URIs add `https://kisha1206.github.io/ShiftNote/` (the app's address, ending in `/`).
 4. Copy the **App key** into `dropboxAppKey` in `sync-config.js`.
@@ -73,13 +73,13 @@ Dropbox:
 
 Google Drive:
 1. Go to console.cloud.google.com → create a project → APIs & Services → Library → turn on **Google Drive API**.
-2. OAuth consent screen (Google Auth Platform): External, app name ShiftNote, add the scope `.../auth/drive.file`. Add yourself as a test user, or publish the app so anyone can use it (`drive.file` doesn't need Google's review).
+2. OAuth consent screen (Google Auth Platform): External, app name Tallyshift, add the scope `.../auth/drive.file`. Add yourself as a test user, or publish the app so anyone can use it (`drive.file` doesn't need Google's review).
 3. Credentials → Create credentials → OAuth client ID → **Web application**. Authorised JavaScript origins: `https://kisha1206.github.io`.
 4. Copy the **Client ID** into `googleClientId` in `sync-config.js`.
 
 After editing `sync-config.js`, bump `VERSION` in sw.js so installed apps pick up the change.
 
-## ShiftNote Pro (free and paid features)
+## Tallyshift Pro (free and paid features)
 Selling is off until `pro.checkoutUrl` is set in `config.js`; until then everything is free. When it is on:
 - **Free**: unlimited shifts and history, 1 job (any pay type), penalty rates and public holidays, overtime, clock in/out, CSV timesheet, backup file, restore points.
 - **Pro** (one-time, licence key from Polar, up to 3 devices): more jobs, payments received, tax and super estimates, printable/PDF timesheets, automatic cloud backup.
@@ -103,7 +103,7 @@ Selling is off until `pro.checkoutUrl` is set in `config.js`; until then everyth
 - sync.js: automatic backup to Dropbox, Google Drive or a folder; sync-config.js: the Dropbox app key and Google client ID
 - holidays-au.js: Australian public holidays worked out by rule for any year, national or per state/territory
 - config.js: product settings (version, support email, Pro and Polar, moving address). boot.js: error log for support, service worker updates.
-- licence.js: ShiftNote Pro licences (Polar)
+- licence.js: Tallyshift Pro licences (Polar)
 - welcome.html, welcome.js, site.css: the website (landing page with pricing). privacy.html, terms.html: privacy policy, terms and refunds. 404.html: missing pages.
 - docs/: launch guide and market research. tests/: browser tests.
 - sw.js: offline cache. Bump VERSION in sw.js after changing any file.

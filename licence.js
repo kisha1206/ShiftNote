@@ -1,12 +1,12 @@
 /*
- * ShiftNote Pro: a one-time licence that unlocks the Pro features on a few devices.
+ * Tallyshift Pro: a one-time licence that unlocks the Pro features on a few devices.
  *
  * Selling is switched off until `pro.checkoutUrl` is set in config.js. While it is off,
  * every feature is unlocked, exactly as before.
  *
  * Licences are sold by Polar (polar.sh), the merchant of record: it charges and pays the
  * right GST/VAT/sales tax and emails the buyer a licence key. The app uses Polar's public
- * customer licence API straight from the browser (no secret key), so ShiftNote needs no
+ * customer licence API straight from the browser (no secret key), so Tallyshift needs no
  * server of its own:
  *   activate    when a key is entered: uses one of the key's device slots
  *   validate    about once a week when online: notices refunds and revoked keys
@@ -25,13 +25,13 @@
   'use strict';
 
   const KEY = 'payrate.licence.v1';
-  const API = ((window.ShiftNoteConfig || {}).pro || {}).sandbox
+  const API = ((window.TallyshiftConfig || {}).pro || {}).sandbox
     ? 'https://sandbox-api.polar.sh/v1/customer-portal/license-keys/'   // Polar's test mode
     : 'https://api.polar.sh/v1/customer-portal/license-keys/';
   const WEEK = 7 * 864e5;
   const cfg = Object.assign({
     checkoutUrl: '', organizationId: '', benefitId: '', price: '', freeJobs: 1, launchDate: '', devices: 3
-  }, (window.ShiftNoteConfig || {}).pro || {});
+  }, (window.TallyshiftConfig || {}).pro || {});
   const listeners = new Set();
 
   // What Pro unlocks. Anything not listed here is free for everyone.
@@ -55,7 +55,7 @@
     const ua = navigator.userAgent;
     const what = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'device';
     const app = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'browser';
-    return `ShiftNote on ${what} (${app}), ${new Date().toISOString().slice(0, 10)}`;
+    return `Tallyshift on ${what} (${app}), ${new Date().toISOString().slice(0, 10)}`;
   }
 
   async function call(path, fields) {
@@ -73,7 +73,7 @@
   }
 
   // Keys from other sellers on Polar never match our organization. With several products,
-  // benefitId keeps it to ShiftNote Pro.
+  // benefitId keeps it to Tallyshift Pro.
   const ours = lk => !!lk && lk.organization_id === cfg.organizationId && (!cfg.benefitId || lk.benefit_id === cfg.benefitId);
 
   function maskEmail(e) {
@@ -114,11 +114,11 @@
       const key = String(rawKey || '').trim();
       if (!cfg.organizationId) throw new Error('Licences are not set up in this copy of the app yet (organizationId in config.js).');
       if (!/^[A-Za-z0-9_-]{8,128}$/.test(key)) throw new Error('That doesn\'t look like a licence key. Copy it from your purchase email.');
-      const { status, body } = await call('activate', { key, label: deviceName(), meta: { app: 'ShiftNote' } });
+      const { status, body } = await call('activate', { key, label: deviceName(), meta: { app: 'Tallyshift' } });
       if (status === 404) throw new Error('That licence key wasn\'t found. Check it matches the one in your purchase email.');
       if (status === 403) {
         const d = String(body.detail || '').toLowerCase();
-        if (d.includes('limit')) throw new Error(`This key is already used on ${cfg.devices} devices. Remove it from one you no longer use (Settings → ShiftNote Pro on that device), or email support.`);
+        if (d.includes('limit')) throw new Error(`This key is already used on ${cfg.devices} devices. Remove it from one you no longer use (Settings → Tallyshift Pro on that device), or email support.`);
         throw new Error('That licence key is no longer active (it may have been refunded). Email support if this is wrong.');
       }
       if (status !== 200 || !body.id) throw new Error((body && typeof body.detail === 'string' && body.detail) || 'That licence key could not be activated. Try again.');
@@ -170,5 +170,5 @@
     }
   };
 
-  window.ShiftNotePro = api;
+  window.TallyshiftPro = api;
 })();

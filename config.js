@@ -1,16 +1,16 @@
 /*
- * Product settings for this copy of ShiftNote. None of these are secrets.
+ * Product settings for this copy of Tallyshift. None of these are secrets.
  * After changing anything here, bump VERSION in sw.js so installed apps pick it up.
  */
-window.ShiftNoteConfig = {
+window.TallyshiftConfig = {
   // Shown in Settings → Help and support, and sent with support emails.
-  version: '2.1.0',
+  version: '2.2.0',
   // Where people can reach you. Leave empty to hide the "Email support" button.
   supportEmail: '',
   // Your website or landing page (optional), shown in Settings → Help and support.
   website: '',
 
-  // ShiftNote Pro, sold through Polar (see docs/SELLING.md).
+  // Tallyshift Pro, sold through Polar (see docs/LAUNCH.md).
   // While checkoutUrl is empty nothing is sold and every feature is unlocked.
   pro: {
     // The product's checkout link from Polar, e.g. 'https://buy.polar.sh/polar_cl_...'

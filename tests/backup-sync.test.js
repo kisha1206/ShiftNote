@@ -6,7 +6,7 @@ fs.mkdirSync(shots, { recursive: true });
 const seed = require('./fixtures/legacy-data.js');
 const server = http.createServer((req, res) => {
   let p = new URL(req.url, 'http://x').pathname; if (p.endsWith('/')) p += 'index.html';
-  if (p === '/sync-config.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end("window.ShiftNoteSyncConfig = { dropboxAppKey: 'dbkey', googleClientId: 'gid.apps.googleusercontent.com' };"); }
+  if (p === '/sync-config.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end("window.TallyshiftSyncConfig = { dropboxAppKey: 'dbkey', googleClientId: 'gid.apps.googleusercontent.com' };"); }
   const f = path.join(dir, p); if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'Content-Type': { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' }[path.extname(f)] || 'application/octet-stream' });
   fs.createReadStream(f).pipe(res);
@@ -77,7 +77,7 @@ async function mockClouds(ctx) {
     if (u.pathname === '/upload/drive/v3/files' && req.method() === 'POST') {
       const body = req.postData();
       const meta = JSON.parse(/\r\n\r\n(\{"name".*?\})\r\n/.exec(body)[1]);
-      const content = body.split('\r\n\r\n')[2].replace(/\r\n--shiftnote[a-z0-9]+--$/, '');
+      const content = body.split('\r\n\r\n')[2].replace(/\r\n--tallyshift[a-z0-9]+--$/, '');
       const id = 'f' + gd.nextId++; gd.files[id] = { name: meta.name, content };
       return json(route, { id });
     }
@@ -118,35 +118,35 @@ async function mockClouds(ctx) {
   await pa.click('[data-action="sync-connect"][data-kind="dropbox"]');
   await pa.waitForURL(u => !u.search.includes('code=') && !u.host.includes('dropbox'), { timeout: 8000 }).catch(() => {});
   check(dbx.lastAuthorize && dbx.lastAuthorize.get('code_challenge_method') === 'S256' && dbx.lastAuthorize.get('token_access_type') === 'offline', 'Dropbox asked with PKCE and offline access');
-  check(await until(() => dbx.files['/shiftnote-backup.json']), 'backup uploaded after connecting');
+  check(await until(() => dbx.files['/tallyshift-backup.json']), 'backup uploaded after connecting');
   check(dbx.tokenBody && dbx.tokenBody.get('code') === 'GOODCODE' && dbx.tokenBody.get('code_verifier') && dbx.tokenBody.get('redirect_uri'), 'code exchanged with verifier and redirect_uri');
   check(!(await pa.evaluate(() => location.search)).includes('code'), 'code removed from the address bar');
-  let up = JSON.parse(dbx.files['/shiftnote-backup.json']);
+  let up = JSON.parse(dbx.files['/tallyshift-backup.json']);
   check(up.jobs.length === 9 && up.jobProfiles.length >= 3 && up.holidays.length === 1 && up.app === 'payrate', `uploaded file is a full backup (${up.jobs.length} shifts, ${up.jobProfiles.length} jobs)`);
   check(!JSON.stringify(up).includes('ref0') && !JSON.stringify(up).includes('acc0'), 'no sign-in tokens inside the backup');
-  check(Object.keys(dbx.files).some(k => /^\/shiftnote-backup-\d{4}-\d{2}-\d{2}\.json$/.test(k)), 'daily copy uploaded');
+  check(Object.keys(dbx.files).some(k => /^\/tallyshift-backup-\d{4}-\d{2}-\d{2}\.json$/.test(k)), 'daily copy uploaded');
   await until(async () => (await pa.locator('#sync-card').textContent()).includes('Last backed up'));
   const card = await pa.locator('#sync-card').textContent();
   check(card.includes('Dropbox (Test User)') && card.includes('Last backed up'), 'card shows Dropbox account and last backup');
   await pa.locator('#sync-card').screenshot({ path: `${shots}/2-connected.png` });
 
   // A change is backed up automatically, and only one daily copy a day.
-  const dailyBefore = dbx.calls.filter(c => c.includes('shiftnote-backup-')).length;
+  const dailyBefore = dbx.calls.filter(c => c.includes('tallyshift-backup-')).length;
   await addShift(pa, 'new1', '2026-12-09');
-  check(await until(() => JSON.parse(dbx.files['/shiftnote-backup.json']).jobs.length === 10), 'new shift reaches Dropbox automatically');
-  check(dbx.calls.filter(c => c.includes('shiftnote-backup-')).length === dailyBefore, 'daily copy not re-uploaded the same day');
+  check(await until(() => JSON.parse(dbx.files['/tallyshift-backup.json']).jobs.length === 10), 'new shift reaches Dropbox automatically');
+  check(dbx.calls.filter(c => c.includes('tallyshift-backup-')).length === dailyBefore, 'daily copy not re-uploaded the same day');
   // Several quick changes are sent together.
-  const before = dbx.calls.filter(c => c.startsWith('/2/files/upload /shiftnote-backup.json')).length;
+  const before = dbx.calls.filter(c => c.startsWith('/2/files/upload /tallyshift-backup.json')).length;
   for (let i = 0; i < 5; i++) await addShift(pa, 'burst' + i, '2026-12-0' + (i + 1));
-  await until(() => JSON.parse(dbx.files['/shiftnote-backup.json']).jobs.length === 15);
-  const after = dbx.calls.filter(c => c.startsWith('/2/files/upload /shiftnote-backup.json')).length;
+  await until(() => JSON.parse(dbx.files['/tallyshift-backup.json']).jobs.length === 15);
+  const after = dbx.calls.filter(c => c.startsWith('/2/files/upload /tallyshift-backup.json')).length;
   check(after - before === 1, `5 quick changes sent as one upload (${after - before})`);
 
   // Expired access token is refreshed quietly.
   await pa.evaluate(() => { const s = JSON.parse(localStorage.getItem('payrate.sync.v1')); s.dropbox.expires = 0; localStorage.setItem('payrate.sync.v1', JSON.stringify(s)); });
   await pa.reload(); await wait(300);
   await addShift(pa, 'new2', '2026-12-10');
-  check(await until(() => dbx.refreshes === 1 && JSON.parse(dbx.files['/shiftnote-backup.json']).jobs.length === 16), 'expired token refreshed and backup sent');
+  check(await until(() => dbx.refreshes === 1 && JSON.parse(dbx.files['/tallyshift-backup.json']).jobs.length === 16), 'expired token refreshed and backup sent');
   check(dbx.lastAuth === 'Bearer acc1', 'upload used the refreshed token');
 
   // A failed upload shows an error, then retries and recovers on "Back up now".
@@ -159,7 +159,7 @@ async function mockClouds(ctx) {
   check((await pa.locator('#sync-card').textContent()).includes('did not go through'), 'card says the last backup did not go through');
   await pa.locator('#sync-card').screenshot({ path: `${shots}/3-error.png` });
   await pa.click('#sync-card [data-action="sync-now"]');
-  check(await until(() => JSON.parse(dbx.files['/shiftnote-backup.json']).jobs.length === 17), 'Back up now recovers');
+  check(await until(() => JSON.parse(dbx.files['/tallyshift-backup.json']).jobs.length === 17), 'Back up now recovers');
   check(await until(async () => !(await syncState(pa)).error), 'error cleared');
 
   /* ===== Device B: new phone, empty, connects the same Dropbox ===== */
@@ -176,7 +176,7 @@ async function mockClouds(ctx) {
   await pb.click('[data-action="import-merge"]');
   check(await until(async () => (await pb.evaluate(() => JSON.parse(localStorage.getItem('payrate.jobs.v1') || '[]').length)) === 17), 'new phone has all 17 shifts');
   check(await until(async () => !(await syncState(pb)).hold && (await syncState(pb)).lastSyncAt), 'syncing resumes after import');
-  check(JSON.parse(dbx.files['/shiftnote-backup.json']).jobs.length === 17, 'backup still has 17 shifts');
+  check(JSON.parse(dbx.files['/tallyshift-backup.json']).jobs.length === 17, 'backup still has 17 shifts');
 
   // Restore from backup on device A opens the import sheet.
   await pa.click('#sync-card [data-action="sync-restore"]');
@@ -200,12 +200,12 @@ async function mockClouds(ctx) {
   // Cancel: syncing stays on hold, card offers Choose.
   await pc.click('#sheet-body [data-action="close-sheet"]');
   await addShift(pc, 'c2', '2026-12-02'); await wait(5000);
-  check(JSON.parse(dbx.files['/shiftnote-backup.json']).jobs.length === 17, 'on hold: backup not overwritten while undecided');
+  check(JSON.parse(dbx.files['/tallyshift-backup.json']).jobs.length === 17, 'on hold: backup not overwritten while undecided');
   check((await pc.locator('#sync-card').textContent()).includes('A backup is already in'), 'card asks to choose');
   await pc.locator('#sync-card').screenshot({ path: `${shots}/5-hold.png` });
   await pc.click('#sync-card [data-action="sync-choose"]');
   await pc.click('[data-action="import-keep"]');
-  check(await until(() => JSON.parse(dbx.files['/shiftnote-backup.json']).jobs.length === 2), 'keep this device: backup replaced with this device (2 shifts)');
+  check(await until(() => JSON.parse(dbx.files['/tallyshift-backup.json']).jobs.length === 2), 'keep this device: backup replaced with this device (2 shifts)');
   await C.ctx.close();
 
   /* ===== Device D: iPhone home-screen app, paste-code sign-in ===== */
@@ -221,22 +221,34 @@ async function mockClouds(ctx) {
   check(await until(async () => await pd.locator('#sheet:not([hidden]) [data-action="import-keep"]').count() > 0), 'paste code connected and found the existing backup');
   check(dbx.tokenBody.get('code') === 'PASTECODE' && !dbx.tokenBody.get('redirect_uri'), 'pasted code exchanged without redirect_uri');
   await pd.click('[data-action="import-merge"]');
-  check(await until(async () => JSON.parse(dbx.files['/shiftnote-backup.json']).jobs.length === 11), 'merge then backup: 9 + 2 = 11 shifts');
+  check(await until(async () => JSON.parse(dbx.files['/tallyshift-backup.json']).jobs.length === 11), 'merge then backup: 9 + 2 = 11 shifts');
   await D.ctx.close();
+
+  /* ===== Device L: Dropbox only has the backup saved under the old name (ShiftNote) ===== */
+  dbx.files['/shiftnote-backup.json'] = dbx.files['/tallyshift-backup.json'];
+  delete dbx.files['/tallyshift-backup.json'];
+  const L = await device('L', { 'payrate.installed': '1', 'payrate.jobs.v1': [{ id: 'f1', title: 'Cafe', date: '2026-12-03', start: '07:00', end: '11:00', rate: 28, holiday: null, createdAt: '2026-12-03T00:00:00Z' }], 'payrate.holidays.v1': [] });
+  const pl = L.page;
+  await pl.click('[data-action="sync-connect"][data-kind="dropbox"]');
+  check(await until(async () => await pl.locator('#sheet:not([hidden]) [data-action="import-keep"]').count() > 0), 'old-name backup (shiftnote-backup.json) is found when connecting');
+  await pl.click('[data-action="import-merge"]');
+  check(await until(() => dbx.files['/tallyshift-backup.json'] && JSON.parse(dbx.files['/tallyshift-backup.json']).jobs.length === 12), 'merged with the old-name backup and saved under the new name: 11 + 1 = 12');
+  check(JSON.parse(dbx.files['/shiftnote-backup.json']).jobs.length === 11, 'old-name backup left untouched');
+  await L.ctx.close();
 
   /* ===== Device E: Google Drive ===== */
   const E = await device('E', seed);
   const pe = E.page;
   await pe.click('[data-action="sync-connect"][data-kind="gdrive"]');
-  check(await until(() => Object.values(gd.files).some(f => f.name === 'shiftnote-backup.json')), 'Google Drive: backup created');
-  const main = () => Object.values(gd.files).find(f => f.name === 'shiftnote-backup.json');
+  check(await until(() => Object.values(gd.files).some(f => f.name === 'tallyshift-backup.json')), 'Google Drive: backup created');
+  const main = () => Object.values(gd.files).find(f => f.name === 'tallyshift-backup.json');
   check(JSON.parse(main().content).jobs.length === 9, 'Google Drive file has 9 shifts');
-  check(Object.values(gd.files).some(f => /^shiftnote-backup-\d{4}-\d{2}-\d{2}\.json$/.test(f.name)), 'Google Drive daily copy');
+  check(Object.values(gd.files).some(f => /^tallyshift-backup-\d{4}-\d{2}-\d{2}\.json$/.test(f.name)), 'Google Drive daily copy');
   check(await pe.evaluate(() => window.__gisPrompt) === 'consent', 'first Google sign-in asks for consent');
   await addShift(pe, 'g1', '2026-12-09');
   check(await until(() => JSON.parse(main().content).jobs.length === 10), 'Google Drive: change sent');
   check(gd.calls.some(c => c.startsWith('PATCH')), 'existing file updated in place (PATCH)');
-  check(Object.values(gd.files).filter(f => f.name === 'shiftnote-backup.json').length === 1, 'only one main file in Drive');
+  check(Object.values(gd.files).filter(f => f.name === 'tallyshift-backup.json').length === 1, 'only one main file in Drive');
   // Token runs out: backup pauses, Home shows a notice, one tap carries on.
   await pe.evaluate(() => { const s = JSON.parse(localStorage.getItem('payrate.sync.v1')); s.gdrive.expires = 0; localStorage.setItem('payrate.sync.v1', JSON.stringify(s)); });
   await pe.goto(url + '#home'); await pe.reload(); await wait(300);
@@ -253,7 +265,7 @@ async function mockClouds(ctx) {
   check(await until(async () => await F.page.locator('#sheet:not([hidden]) [data-action="import-replace"]').count() > 0), 'Google Drive: new device finds the backup');
   await F.page.click('[data-action="import-replace"]'); await F.page.click('[data-action="import-replace"]');
   check(await until(async () => (await F.page.evaluate(() => JSON.parse(localStorage.getItem('payrate.jobs.v1') || '[]').length)) === 11), 'Google Drive: new device restored 11 shifts');
-  await F.ctx.close(); await E.ctx.close();
+  await L.ctx.close(); await E.ctx.close();
 
   /* ===== Device G: folder (stands in with the browser's private file system) ===== */
   const G = await device('G', seed, () => {
@@ -265,30 +277,30 @@ async function mockClouds(ctx) {
     let d; try { d = await (await navigator.storage.getDirectory()).getDirectoryHandle('Google Drive'); } catch (e) { return {}; }
     const out = {}; for await (const [n, h] of d.entries()) { if (n.endsWith('.crswap')) continue; try { out[n] = await (await h.getFile()).text(); } catch (e) {} } return out;
   });
-  check(await until(async () => (await readFolder())['shiftnote-backup.json']), 'folder: backup file written');
-  check(JSON.parse((await readFolder())['shiftnote-backup.json']).jobs.length === 9, 'folder file has 9 shifts');
+  check(await until(async () => (await readFolder())['tallyshift-backup.json']), 'folder: backup file written');
+  check(JSON.parse((await readFolder())['tallyshift-backup.json']).jobs.length === 9, 'folder file has 9 shifts');
   check((await pg.locator('#sync-card').textContent()).includes('the folder "Google Drive"'), 'card names the folder');
   await addShift(pg, 'f1', '2026-12-09');
-  check(await until(async () => JSON.parse((await readFolder())['shiftnote-backup.json']).jobs.length === 10), 'folder: change written');
+  check(await until(async () => JSON.parse((await readFolder())['tallyshift-backup.json']).jobs.length === 10), 'folder: change written');
   // Survives a reload (handle kept in IndexedDB).
   await pg.reload(); await wait(300);
   await addShift(pg, 'f2', '2026-12-10');
-  check(await until(async () => JSON.parse((await readFolder())['shiftnote-backup.json']).jobs.length === 11), 'folder: still writing after reload');
+  check(await until(async () => JSON.parse((await readFolder())['tallyshift-backup.json']).jobs.length === 11), 'folder: still writing after reload');
   // Old daily copies pruned to 30.
   await pg.evaluate(async () => {
     const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('Google Drive');
-    for (let i = 1; i <= 35; i++) { const w = await (await d.getFileHandle(`shiftnote-backup-2025-01-${String(i).padStart(2, '0')}.json`, { create: true })).createWritable(); await w.write('{}'); await w.close(); }
+    for (let i = 1; i <= 35; i++) { const w = await (await d.getFileHandle(`tallyshift-backup-2025-01-${String(i).padStart(2, '0')}.json`, { create: true })).createWritable(); await w.write('{}'); await w.close(); }
     const s = JSON.parse(localStorage.getItem('payrate.sync.v1')); s.lastDaily = null; localStorage.setItem('payrate.sync.v1', JSON.stringify(s));
   });
   await pg.reload(); await wait(300);
   await addShift(pg, 'f3', '2026-12-11');
   check(await until(async () => Object.keys(await readFolder()).filter(n => /\d{4}-\d{2}-\d{2}/.test(n)).length === 30), 'folder: daily copies kept to 30');
-  check(Object.keys(await readFolder()).includes('shiftnote-backup.json'), 'folder: main file kept');
+  check(Object.keys(await readFolder()).includes('tallyshift-backup.json'), 'folder: main file kept');
   await G.ctx.close();
 
   /* ===== No config: explains it isn't switched on ===== */
   const H = await device('H', seed);
-  await H.page.route('**/sync-config.js', r => r.fulfill({ status: 200, headers: { 'content-type': 'text/javascript' }, body: 'window.ShiftNoteSyncConfig = {};' }));
+  await H.page.route('**/sync-config.js', r => r.fulfill({ status: 200, headers: { 'content-type': 'text/javascript' }, body: 'window.TallyshiftSyncConfig = {};' }));
   await H.page.evaluate(() => { window.showDirectoryPicker = undefined; });
   await H.page.addInitScript(() => { delete window.showDirectoryPicker; });
   await H.page.reload();

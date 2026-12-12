@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "ShiftNote · Shift log and pay",
-  "short_name": "ShiftNote",
+  "name": "Tallyshift · Shift log and pay",
+  "short_name": "Tallyshift",
   "description": "Log shifts, breaks, notes and pay. Clock in and out, penalty rates, pay periods. Works fully offline, no login.",
   "start_url": "./index.html?source=pwa",
   "scope": "./",
@@ -101,7 +101,7 @@
       "sizes": "1600x1000",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "ShiftNote on a larger screen"
+      "label": "Tallyshift on a larger screen"
     }
   ]
 }

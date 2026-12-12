@@ -9,7 +9,7 @@
   'use strict';
   const KEY = 'payrate.errors.v1';
   const MAX = 20;
-  const version = (window.ShiftNoteConfig || {}).version || '';
+  const version = (window.TallyshiftConfig || {}).version || '';
 
   function read() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } }
   function log(msg, where) {
@@ -31,7 +31,7 @@
     const r = e.reason;
     log(r && r.message ? r.message : String(r), r && r.stack ? String(r.stack).split('\n')[1] || '' : 'promise');
   });
-  window.ShiftNoteErrors = {
+  window.TallyshiftErrors = {
     list: read,
     clear() { try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } },
     log

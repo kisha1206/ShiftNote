@@ -20,8 +20,8 @@ async function until(fn, ms = 8000) { const t = Date.now(); while (Date.now() - 
 (async () => {
   let oldPort, newPort;
   const pro = `pro: { checkoutUrl: 'https://buy.polar.sh/x', organizationId: '11111111-1111-4111-8111-111111111111', launchDate: '2027-01-01' }`;
-  const oldSrv = serve(() => `window.ShiftNoteConfig = { version: 'old', movedTo: 'http://localhost:${newPort}/index.html' };`);
-  const newSrv = serve(() => `window.ShiftNoteConfig = { version: 'new', ${pro}, acceptMovesFrom: ['http://127.0.0.1:${oldPort}', 'http://127.0.0.1:1'] };`);
+  const oldSrv = serve(() => `window.TallyshiftConfig = { version: 'old', movedTo: 'http://localhost:${newPort}/index.html' };`);
+  const newSrv = serve(() => `window.TallyshiftConfig = { version: 'new', ${pro}, acceptMovesFrom: ['http://127.0.0.1:${oldPort}', 'http://127.0.0.1:1'] };`);
   await new Promise(r => oldSrv.listen(0, r)); await new Promise(r => newSrv.listen(0, r));
   oldPort = oldSrv.address().port; newPort = newSrv.address().port;
   const OLD = `http://127.0.0.1:${oldPort}/index.html`, NEW = `http://localhost:${newPort}/index.html`;

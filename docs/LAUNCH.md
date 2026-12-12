@@ -1,18 +1,20 @@
-# Launch guide: selling ShiftNote as a web app
+# Launch guide: selling Tallyshift as a web app
 
 This guide covers everything that has to happen outside the code. The code is ready: selling stays switched off until `config.js` has a checkout link. Until then every feature stays free, exactly as it is today.
 
 The market research behind these choices is in [market-research.md](market-research.md), with sources. Do the steps in order.
 
-## 1. Decide the name (do this first)
+## 1. The name: Tallyshift (checks still to do)
 
-**"ShiftNote" is a registered US trademark of ShiftNote, LLC** (Reg. 4230099, workforce software), and the same company has a "ShiftNote Schedule" shift app in the Australian App Store. Selling under that name risks a takedown or a forced rebrand later.
+The app was called ShiftNote. **"ShiftNote" is a registered US trademark of ShiftNote, LLC** (Reg. 4230099, workforce software), with a "ShiftNote Schedule" app in the Australian App Store, so the app has been renamed **Tallyshift** in the code.
 
-1. Pick a new name. Shortlist from the research: **Tallyshift**, **ShiftLedger**, **PayDiary**. More options and quick checks are in the research, section 7.
-2. Search by hand at [IP Australia](https://search.ipaustralia.gov.au/trademarks/search/quick) (classes 9 and 42), USPTO and WIPO. Check that the .com / .app / .com.au domains are free. A trade mark attorney search costs far less than a rebrand.
-3. Rename in the code. The name appears in the user-facing text of these files:
-   `index.html manifest.webmanifest app.js install.js licence.js sync.js welcome.html privacy.html terms.html 404.html README.md icons/og.png`.
-   Run `grep -rn "ShiftNote" --include=*.html --include=*.js --include=*.webmanifest .` to find each one. **Never rename the storage keys** (`payrate.*`), or existing users lose their data.
+Before you spend money on the name (domain, business name, logo), check it by hand:
+
+1. Search [IP Australia](https://search.ipaustralia.gov.au/trademarks/search/quick) for "Tallyshift" and close spellings (classes 9 and 42), then USPTO and WIPO. A trade mark attorney search costs far less than another rebrand. If it's clear, consider filing your own application.
+2. Check that tallyshift.com / .app / .com.au are free, and search the App Store and Google Play for apps with a similar name.
+3. If you have to change the name again, run `grep -rn "Tallyshift" --include=*.html --include=*.js --include=*.webmanifest --include=*.md .` and regenerate `icons/og.png` and the screenshots. **Never rename the storage keys** (`payrate.*`), or existing users lose their data.
+
+What kept the old name on purpose: the storage keys (`payrate.*`), the folder-backup database (`shiftnote-sync`), and the repository path `/ShiftNote/` in today's URLs. Automatic backup now writes `tallyshift-backup.json`, and still reads an older `shiftnote-backup.json` if that's all it finds. People who used ShiftNote see a one-time "ShiftNote is now Tallyshift" note on Home.
 
 ## 2. Business basics (Australia)
 
@@ -31,11 +33,11 @@ Stripe Managed Payments has lower fees (about 6.7% vs 10%+ per A$19.99 sale). Th
 Try everything in Polar's **sandbox** first (sandbox.polar.sh, test cards, no real money):
 
 1. Create an organization. In Settings → Payouts, connect your bank account (Stripe Connect Express, Australia supported).
-2. Create a product: **ShiftNote Pro**, **one-time** price. The research recommends **A$19.99** at launch and **A$24.99** later (US$12.99 / US$16.99). Set `price` in `config.js` to exactly what buyers see.
+2. Create a product: **Tallyshift Pro**, **one-time** price. The research recommends **A$19.99** at launch and **A$24.99** later (US$12.99 / US$16.99). Set `price` in `config.js` to exactly what buyers see.
 3. Add a **License Keys** benefit to the product:
    - Activation limit **3**. This must match `devices` in `config.js`.
    - No expiry.
-   - Optional key prefix, e.g. `SHIFTNOTE`.
+   - Optional key prefix, e.g. `TALLYSHIFT`.
 4. Create a **checkout link** for the product. Set the success URL to the app's Settings page, e.g. `https://kisha1206.github.io/ShiftNote/#settings`.
 5. Copy your **organization ID** (Settings → General).
 6. Edit `config.js`:
@@ -50,7 +52,7 @@ Try everything in Polar's **sandbox** first (sandbox.polar.sh, test cards, no re
    ```
 7. Bump `VERSION` in `sw.js` and `version` in `config.js`, publish, then test:
    - Buy with a test card. The key arrives by email (and is in Polar's customer portal).
-   - In the app: Settings → ShiftNote Pro → Enter licence key.
+   - In the app: Settings → Tallyshift Pro → Enter licence key.
    - Try the key on a 4th device: it should say the limit is reached. Remove the key from a device, and refund in Polar: within a week, or straight away with "Check licence", Pro turns off with an explanation.
 8. Switch to production: create the same product, benefit and checkout link in the live Polar dashboard. Put the live `checkoutUrl` and `organizationId` in `config.js`, set `sandbox: false`, and bump the versions again.
 
@@ -66,7 +68,7 @@ Saved data belongs to one web address. If the app moves (say to `tallyshift.app`
 
 1. **Host the new address separately.** Use another GitHub repository with Pages, or Netlify or Cloudflare Pages. Do **not** add the custom domain to *this* repository: GitHub would redirect the old address straight away, and the old copies on people's phones would never get the move button.
 2. On the **new** site: keep `acceptMovesFrom: ['https://kisha1206.github.io']` in `config.js`. Update the canonical and `og:` URLs in `welcome.html`. Add the new address to Dropbox's redirect URIs and Google's JavaScript origins if automatic backup is on. Point Polar's success URL at the new address.
-3. On the **old** site (this repository): set `movedTo: 'https://tallyshift.app/'` in `config.js`, bump `VERSION` in `sw.js`, and publish. Home now shows "ShiftNote has a new home". One tap opens the new address and copies everything there. The user chooses whether to add the data to what's already there or replace it. Founding users keep free Pro.
+3. On the **old** site (this repository): set `movedTo: 'https://tallyshift.app/'` in `config.js`, bump `VERSION` in `sw.js`, and publish. Home now shows "Tallyshift has a new home". One tap opens the new address and copies everything there. The user chooses whether to add the data to what's already there or replace it. Founding users keep free Pro.
 4. Keep the old site up for several months. Fallbacks:
    - Export backup / Import backup works anywhere.
    - Automatic backup: connect the same Dropbox or Drive at the new address and it offers to restore.

@@ -1,4 +1,4 @@
-// ShiftNote Pro: paywall gates, founding users, licence activation, refunds, offline. Polar's API is mocked.
+// Tallyshift Pro: paywall gates, founding users, licence activation, refunds, offline. Polar's API is mocked.
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
 const seed = require('./fixtures/legacy-data.js');
@@ -17,7 +17,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms = 6000) { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await wait(100); } return false; }
 
 const ORG = '11111111-1111-4111-8111-111111111111';
-const CONFIG = `window.ShiftNoteConfig = { version: 'test', supportEmail: 'help@example.com', website: '',
+const CONFIG = `window.TallyshiftConfig = { version: 'test', supportEmail: 'help@example.com', website: '',
   pro: { checkoutUrl: 'https://buy.polar.sh/polar_cl_test', organizationId: '${ORG}', price: 'A$19.99', devices: 3, freeJobs: 1, launchDate: '2027-01-01' } };`;
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' };
 
@@ -89,7 +89,7 @@ async function mockPolar(ctx) {
   let p = N.page;
   check((await lic(p)).founder === false, 'new user after launch is not a founding user');
   check(await addJob(p, 'Cafe'), 'free: first job can be added');
-  check(!(await addJob(p, 'Bar')), 'free: second job opens ShiftNote Pro');
+  check(!(await addJob(p, 'Bar')), 'free: second job opens Tallyshift Pro');
   check((await p.locator('#sheet').textContent()).includes('More than one job'), 'Pro sheet says why');
   check(await p.locator('#sheet a[data-action="pro-buy"]').getAttribute('href') === 'https://buy.polar.sh/polar_cl_test', 'Buy link goes to the checkout');
   await p.locator('#sheet-body').screenshot({ path: `${shots}/pro-sheet.png` });

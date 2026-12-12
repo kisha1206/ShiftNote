@@ -850,7 +850,7 @@ main > .view { max-width: 720px; }
 }
 .install-have { align-self: center; color: var(--muted); font-size: .875rem; padding: 6px 8px; background: transparent; border: 0; }
 
-/* ---------- ShiftNote: shift log features ---------- */
+/* ---------- Tallyshift: shift log features ---------- */
 .small-text { font-size: .8125rem; }
 .section-title { font-size: 1.25rem; color: var(--ink); margin-top: 8px; }
 .app-version { text-align: center; margin: 4px 0 0; }
@@ -993,7 +993,7 @@ b.pos, .pos { color: var(--green-text); }
 #sync-code { border-radius: 6px; background: var(--surface-2); border: 1px solid var(--line); padding: 8px 10px; font-size: 1rem; color: var(--ink); }
 #sync-code:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); outline: none; }
 
-/* ShiftNote Pro */
+/* Tallyshift Pro */
 .pro-box { border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--surface-2); }
 .pro-price { display: flex; flex-direction: column; gap: 2px; }
 .pro-price b { font-size: 1.5rem; }

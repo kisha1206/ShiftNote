@@ -37,6 +37,15 @@ const EXPECTED = { s1: 212, s2: 170.5, s3: 318, s4: 300, s5: 62, s6: 62, s7: 0, 
   for (const k of ['payrate.jobs.v1', 'payrate.jobprofiles.v1', 'payrate.holidays.v1', 'payrate.settings.v1']) check(r.keys.includes(k), `storage key ${k} kept`);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('payrate.jobs.v1')));
   check(saved.every(s => seed['payrate.jobs.v1'].some(o => o.id === s.id && o.date === s.date && o.start === s.start && o.end === s.end && o.rate === s.rate)), 'saved shifts unchanged');
+  // Existing users get a one-time note about the new name; new users never see it.
+  const renameNote = () => page.locator('[data-action="rename-seen"]').count();
+  check(await renameNote() === 1, 'existing user sees "ShiftNote is now Tallyshift" once');
+  await page.click('[data-action="rename-seen"]'); await page.reload(); await page.waitForTimeout(500);
+  check(await renameNote() === 0, 'rename note stays dismissed after reload');
+  const fresh = await (await browser.newContext({ serviceWorkers: 'block' })).newPage();
+  await fresh.goto(url); await fresh.evaluate(() => localStorage.setItem('payrate.installed', '1'));
+  await fresh.reload(); await fresh.waitForTimeout(500); await fresh.click('[data-action="load-sample"]'); await fresh.reload(); await fresh.waitForTimeout(500);
+  check(await fresh.locator('[data-action="rename-seen"]').count() === 0, 'new user does not see the rename note');
   for (const t of ['history', 'jobs', 'settings', 'home']) { await page.click(`#tab-${t}`); await page.waitForTimeout(150); }
   check(errors.length === 0, 'no console errors ' + JSON.stringify(errors));
   console.log(failures ? `${failures} FAILED` : 'ALL PASSED');

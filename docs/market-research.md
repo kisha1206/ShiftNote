@@ -1,5 +1,7 @@
 # ShiftNote: market research for a paid launch
 
+> **Note:** the app has since been renamed **Tallyshift** (see section 7 and [LAUNCH.md](LAUNCH.md), step 1). This report is kept as written, so it still says ShiftNote.
+
 *Research date: 12 December 2026. Every source below was accessed on that date. Prices are in the currency the source shows. App Store and Google Play prices were read from the **Australian storefront (AUD)** unless marked USD. Prices and policies change often, so check them again before launch. Where something could not be confirmed, the report says so.*
 
 ---
