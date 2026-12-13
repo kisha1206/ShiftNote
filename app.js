@@ -1199,11 +1199,13 @@
     return `<ul class="pro-list">${Object.values(Pro.FEATURES).map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
   }
 
-  function openProSheet(feature, prefillKey) {
+  // opts.bought: the buyer has just come back from Polar's checkout.
+  function openProSheet(feature, prefillKey, opts = {}) {
     if (!Pro) return;
     $('#compose-menu').hidden = true;
     form = null; jobSheet = null; paySheet = null;
     const s = Pro.status(), why = feature && Pro.FEATURES[feature];
+    const portal = /^https:\/\//.test(Pro.config.portalUrl || '') ? Pro.config.portalUrl : '';
     $('#sheet-body').innerHTML = `
       <div class="grabber"></div>
       <div class="sheet-head">
@@ -1212,19 +1214,23 @@
       </div>
       <div class="stack">
         ${why ? `<p class="small-text" style="margin:0"><b>${esc(why)}</b> is part of Tallyshift Pro.</p>` : ''}
-        <div class="pro-box">
+        ${opts.bought ? `<div class="pro-box" id="pro-thanks">
+          <p class="small-text" style="margin:0"><b>Thank you for buying Tallyshift Pro!</b> Your licence key is in ${portal ? 'your Polar customer portal' : 'the email from Polar'}. Copy it, then paste it below to turn on Pro.</p>
+          ${portal ? `<a class="btn primary block" href="${esc(portal)}" target="_blank" rel="noopener">Get my licence key</a>` : ''}
+        </div>` : `<div class="pro-box">
           <div class="pro-price"><b>${esc(s.price || 'Pro')}</b><span>one payment · no subscription · up to ${esc(String(Pro.config.devices))} devices</span></div>
           ${proFeatureList()}
           <a class="btn primary block" href="${esc(Pro.buyUrl())}" target="_blank" rel="noopener" data-action="pro-buy">Buy Tallyshift Pro</a>
-        </div>
-        <p class="muted small-text" style="margin:0">Logging shifts, pay rates, penalty rates, holidays, history and backups stay free, with no limit on shifts. Your data always stays yours, Pro or not.</p>
+        </div>`}
+        ${opts.bought ? '' : `<p class="muted small-text" style="margin:0">Logging shifts, pay rates, penalty rates, holidays, history and backups stay free, with no limit on shifts. Your data always stays yours, Pro or not.</p>`}
         <form id="pro-key-form" class="stack" style="gap:8px">
-          <label for="pro-key" class="small-text" style="font-weight:600">Already bought it? Enter the licence key from your email</label>
+          <label for="pro-key" class="small-text" style="font-weight:600">${opts.bought ? 'Your licence key' : 'Already bought it? Enter your licence key'}</label>
           <div class="line wrap">
             <input type="text" id="pro-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX" value="${esc(prefillKey || '')}" style="flex:1 1 240px">
             <button class="btn small primary" type="submit" id="pro-activate">Activate</button>
           </div>
           <div class="error" id="pro-error" hidden></div>
+          ${portal && !opts.bought ? `<p class="muted small-text" style="margin:0">Can't find it? <a href="${esc(portal)}" target="_blank" rel="noopener">Look up your key in Polar's customer portal</a> with the email you paid with.</p>` : ''}
         </form>
       </div>`;
     $('#sheet').hidden = false;
@@ -2643,10 +2649,13 @@
       // Founding users: data saved before Pro launched.
       Pro.grandfather(firstSavedAt());
       // Opened from the purchase email: ?licence=KEY
-      const lk = new URLSearchParams(location.search).get('licence') || new URLSearchParams(location.search).get('license_key');
-      if (lk) {
+      const q = new URLSearchParams(location.search);
+      const lk = q.get('licence') || q.get('license_key');
+      // Back from Polar's checkout (success URL ...?checkout_id={CHECKOUT_ID}): help them find the key.
+      const bought = q.has('checkout_id');
+      if (lk || bought) {
         try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ignore */ }
-        if (!Pro.status().pro || Pro.status().founder) openProSheet(null, lk);
+        if (!Pro.status().pro || Pro.status().founder) { state.tab = 'settings'; render(); openProSheet(null, lk || '', { bought }); }
       }
       Pro.check();
     }

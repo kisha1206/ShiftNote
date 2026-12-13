@@ -4,7 +4,7 @@
  */
 window.TallyshiftConfig = {
   // Shown in Settings → Help and support, and sent with support emails.
-  version: '2.2.0',
+  version: '2.3.0',
   // Where people can reach you. Leave empty to hide the "Email support" button.
   supportEmail: '',
   // Your website or landing page (optional), shown in Settings → Help and support.
@@ -19,6 +19,9 @@ window.TallyshiftConfig = {
     organizationId: '',
     // Optional: the licence-key benefit ID, if you sell more than one product.
     benefitId: '',
+    // Polar's customer portal for your organization, where buyers find their licence key,
+    // e.g. 'https://polar.sh/your-org-slug/portal'. Shown after checkout and next to the key box.
+    portalUrl: '',
     // Shown in the app next to the Buy button.
     price: 'A$19.99',
     // The activation limit set on the licence-key benefit in Polar (shown to buyers).

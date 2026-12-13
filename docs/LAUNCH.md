@@ -30,31 +30,60 @@ Why Polar: it is a merchant of record (it charges and pays GST/VAT), it pays out
 
 Stripe Managed Payments has lower fees (about 6.7% vs 10%+ per A$19.99 sale). The catch is that it has no licence keys, so it needs a small serverless function to issue them. Consider switching once sales justify running that function. Only `licence.js` would change.
 
-Try everything in Polar's **sandbox** first (sandbox.polar.sh, test cards, no real money):
+Polar's fees for a new account (Starter plan, no monthly fee): **5% + US$0.50** per sale, **+1.5%** for cards issued outside the US (so most Australian buyers), worked out on the price including GST. On A$19.99 that's roughly A$2.50 per sale. Payouts cost 0.25% + US$0.25 each, plus a currency-conversion fee. Polar keeps your balance in US dollars and converts each sale when it happens.
 
-1. Create an organization. In Settings → Payouts, connect your bank account (Stripe Connect Express, Australia supported).
-2. Create a product: **Tallyshift Pro**, **one-time** price. The research recommends **A$19.99** at launch and **A$24.99** later (US$12.99 / US$16.99). Set `price` in `config.js` to exactly what buyers see.
-3. Add a **License Keys** benefit to the product:
-   - Activation limit **3**. This must match `devices` in `config.js`.
-   - No expiry.
-   - Optional key prefix, e.g. `TALLYSHIFT`.
-4. Create a **checkout link** for the product. Set the success URL to the app's Settings page, e.g. `https://kisha1206.github.io/ShiftNote/#settings`.
-5. Copy your **organization ID** (Settings → General).
-6. Edit `config.js`:
+### 3a. Before you start, have these ready
+
+- **A support email address** you'll answer. Polar verifies it, and it goes in `config.js` and on the legal pages.
+- **Your ABN and business name**, filled into `privacy.html` and `terms.html`. Polar's review checks that your website loads, and a page that still shows `[BUSINESS NAME]` doesn't look trustworthy.
+- **Photo ID** (passport or driver licence) for Stripe Identity, and your **bank account** details.
+
+### 3b. Practise in the sandbox (no real money)
+
+The sandbox is a separate Polar with its own login, organization and products: [sandbox.polar.sh/start](https://sandbox.polar.sh/start). Test card: **4242 4242 4242 4242**, any future expiry date, any CVC. In the sandbox, emails only go to members of your organization.
+
+1. **Organization.** Create one called Tallyshift. In **Settings → Payments**, set **Default payment currency** to **AUD**.
+2. **Product.** Go to **Products → New product**:
+   - Name: **Tallyshift Pro**. Description, at least 30 characters, e.g. "Unlock more jobs, automatic cloud backup, PDF timesheets, payments tracking and take-home pay estimates. Pay once, use it on up to 3 devices."
+   - Pricing: **one-time**, **A$19.99** (A$24.99 after launch). Set `price` in `config.js` to exactly what buyers see.
+3. **Licence keys.** On the product, add a **License Keys** benefit:
+   - **Limit activations: 3.** This must match `devices` in `config.js`.
+   - **Expires: never.** Leave **Limit usage** off.
+   - **Key prefix:** `TALLYSHIFT` (optional).
+   - Turn on **"Enable user to deactivate instances via Polar"**, so buyers can free a device slot from the customer portal as well as from the app.
+4. **Checkout link.** Go to **Catalog → Checkout Links → New**, choose the product, and set the **Success URL** to:
+   `https://kisha1206.github.io/ShiftNote/?checkout_id={CHECKOUT_ID}`
+   Type `{CHECKOUT_ID}` exactly as shown: Polar fills it in. When buyers come back, the app thanks them and shows where to get their key. Copy the link from the **Link** tab.
+5. **Copy these values:**
+   - **Organization ID:** Settings → General → Organization ID.
+   - **Customer portal address:** normally `https://sandbox.polar.sh/<your-org-slug>/portal` in the sandbox and `https://polar.sh/<your-org-slug>/portal` in production (the slug is in Settings → General). Open it in a private window to check it asks for an email.
+   - Optionally, the licence-key **benefit ID**. You only need it if you sell other products with licence keys.
+6. **Edit `config.js`:**
    ```js
+   supportEmail: 'help@yourdomain',
    pro: {
-     checkoutUrl: 'https://sandbox.polar.sh/checkout/…',   // your checkout link
-     organizationId: '…',                                  // your organization ID
+     checkoutUrl: '…',                                       // the checkout link you copied
+     organizationId: '…',                                    // Settings → General
+     benefitId: '',
+     portalUrl: 'https://sandbox.polar.sh/your-slug/portal',
      price: 'A$19.99', devices: 3, freeJobs: 1,
-     launchDate: '2027-01-15',   // users with data before this date get Pro free
+     launchDate: '2027-01-15',   // people with data saved before this date get Pro free
      sandbox: true               // false for real sales
    }
    ```
-7. Bump `VERSION` in `sw.js` and `version` in `config.js`, publish, then test:
-   - Buy with a test card. The key arrives by email (and is in Polar's customer portal).
-   - In the app: Settings → Tallyshift Pro → Enter licence key.
-   - Try the key on a 4th device: it should say the limit is reached. Remove the key from a device, and refund in Polar: within a week, or straight away with "Check licence", Pro turns off with an explanation.
-8. Switch to production: create the same product, benefit and checkout link in the live Polar dashboard. Put the live `checkoutUrl` and `organizationId` in `config.js`, set `sandbox: false`, and bump the versions again.
+   Bump `VERSION` in `sw.js` and `version` in `config.js`, then publish.
+7. **Test it end to end:**
+   - Buy with the test card. You land back in the app on the "Thank you" screen. Open the customer portal, copy the key, and paste it in.
+   - Activate the same key on 3 devices or browsers. A 4th should say the limit is reached. Remove it from one device (Settings → Tallyshift Pro), and the 4th then works.
+   - Refund the order in Polar with **revoke benefits** ticked (it's ticked by default for one-time purchases). Within a week, or straight away with "Check licence" in the app, Pro turns off with an explanation, and no data is lost.
+
+### 3c. Go live
+
+1. In the **production** dashboard ([polar.sh](https://polar.sh)), create the organization, product, licence-key benefit and checkout link again, exactly as above.
+2. Complete Polar's account review. It needs all of these: the product and its checkout link, **identity verification** (Stripe Identity: photo ID and a selfie), a connected **payout account** (Stripe Connect Express, which supports Australian individuals and businesses), a **website** starting with `https://` that loads publicly (use `https://kisha1206.github.io/ShiftNote/welcome.html`), and a **verified support email**. Then press **Submit for review**. The automated review usually takes a minute or two.
+3. Put the live `checkoutUrl`, `organizationId` and `portalUrl` in `config.js`, set `sandbox: false`, set `launchDate` to the day you start selling, bump both versions, and publish.
+4. Buy it once yourself with a real card, then refund yourself, to check the whole flow.
+5. Withdrawals are manual: Polar → Finance → Payouts.
 
 **What buyers and existing users get:**
 - Free: unlimited shifts and history, 1 job, penalty rates and public holidays, clock in/out, CSV export, backup file, restore points.

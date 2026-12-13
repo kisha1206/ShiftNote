@@ -1,5 +1,5 @@
 // Offline cache for Tallyshift (formerly ShiftNote and Payrate). Bump VERSION whenever app files change.
-const VERSION = 'tallyshift-v19';
+const VERSION = 'tallyshift-v20';
 const SHELL = [
   './', './index.html', './vendor/bootstrap.min.css', './config.js', './boot.js', './licence.js',
   './styles.css', './storage.js', './holidays-au.js', './sync-config.js', './sync.js', './app.js', './install.js', './manifest.webmanifest',
