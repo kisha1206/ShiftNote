@@ -18,7 +18,7 @@ async function until(fn, ms = 6000) { const t = Date.now(); while (Date.now() - 
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const CONFIG = `window.TallyshiftConfig = { version: 'test', supportEmail: 'help@example.com', website: '',
-  pro: { checkoutUrl: 'https://buy.polar.sh/polar_cl_test', organizationId: '${ORG}', price: 'A$19.99', devices: 3, freeJobs: 1, launchDate: '2027-01-01' } };`;
+  pro: { checkoutUrl: 'https://buy.polar.sh/polar_cl_test', organizationId: '${ORG}', price: 'A$19.99', devices: 3, freeJobs: 1, launchDate: '2027-01-01', portalUrl: 'https://polar.sh/tallyshift/portal' } };`;
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' };
 
 // Fake Polar licence keys.
@@ -180,6 +180,17 @@ async function mockPolar(ctx) {
   check(await L.page.locator('#pro-key').inputValue() === 'GOOD-KEY-1234', 'licence link fills in the key');
   check(!(await L.page.evaluate(() => location.search)).includes('GOOD'), 'key removed from the address bar');
   await L.ctx.close();
+
+  /* ===== Back from Polar's checkout: success URL ?checkout_id={CHECKOUT_ID} ===== */
+  const C = await device('checkout', { 'payrate.installed': '1' });
+  await C.page.goto(base + 'index.html?checkout_id=chk_123'); await C.page.waitForTimeout(300);
+  check(await C.page.locator('#sheet:not([hidden]) #pro-thanks').count() === 1, 'after checkout: thank-you shown with the key box');
+  check(await C.page.locator('#pro-thanks a').getAttribute('href') === 'https://polar.sh/tallyshift/portal', 'after checkout: links to the customer portal');
+  check(await C.page.locator('#sheet [data-action="pro-buy"]').count() === 0, 'after checkout: no second Buy button');
+  check(!(await C.page.evaluate(() => location.search)).includes('checkout_id'), 'checkout id removed from the address bar');
+  await C.page.fill('#pro-key', 'GOOD-KEY-1234'); await C.page.click('#pro-activate');
+  check(await until(async () => (await lic(C.page)).key === 'GOOD-KEY-1234'), 'after checkout: pasting the key activates Pro');
+  await C.ctx.close();
 
   check(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   console.log(failures ? `${failures} FAILED` : 'ALL PASSED');
